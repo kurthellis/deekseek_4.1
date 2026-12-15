@@ -4,7 +4,7 @@
 **Repository:** https://github.com/kurthellis/deekseek_4.1
 **Baseline verified:** `371fd19ef807d1e17f387ab3a91f85eacc4cdd8d` (source `experiment/warehouse-001-deepseek`, cloned and checked out at that exact commit before changes).
 **Destination branch:** `experiment/warehouse-003-deepseek-max`
-**Published commit SHA:** `TO_BE_FILLED_AFTER_PUSH` (verified against remote branch tip after push).
+**Published implementation commit SHA:** `03c0623c0b002d5e417748938881f5b1e80568d0` (all implementation, tests and report content; a metadata-only follow-up commit updates this report with the verified remote tip and is reported in the final delivery response).
 
 ## 1. Assessment of the inherited application
 
@@ -102,10 +102,10 @@ The main weaknesses were around **trustworthiness of evidence and error handling
 
 - **Exact model designation:** DeepSeek V4.1 Flash 1214 (assigned model; UI/API reports `DeepSeek V4.1 Flash`).
 - **Reasoning effort:** Maximum (per assignment).
-- **Timestamps:** First local clock reading captured during audit: 2026-12-14 20:48:52 local; completion: `COMMIT_TIMESTAMP_TO_BE_FILLED` (git commit timestamp). Task start was not instrumented (repository clone/checkout and initial inspection preceded the first clock reading).
+- **Timestamps:** First local clock reading captured during audit: 2026-12-14 20:48:52 local; implementation commit timestamp 2026-12-14 ~21:13 local (see `git log -1 --format=%cI` for exact offset); task start was not instrumented (repository clone/checkout and initial inspection preceded the first clock reading).
 - **Approximate time spent:** Not separately instrumented; clock evidence covers repair, verification, documentation and publication from 20:48:52 to completion (see git commit timestamp); inspection occurred before that. No fabricated precision.
 - **Tokens:** input, cached input, cache-write and output token counts: **unknown** (not exposed by the session; recorded as null, not estimated). **Actual billed cost:** unknown/null. **API-equivalent cost:** unknown/null.
-- **Files/lines added, modified, removed:** `GIT_DIFF_STAT_TO_BE_FILLED` (from final commit).
+- **Files/lines added, modified, removed (implementation commit `03c0623`):** 22 files changed, 694 insertions(+), 96 deletions(-); new files `app/migrate_v2.sql` (51), `tests/test_rescue_regressions.py` (185), `RESCUE_REPORT.md` (110+), renamed one-click launcher; no files under `README.md` spec changed.
 - **Human interventions:** none during implementation/verification (initial assignment brief only).
 - **External models/subagents:** none (no subagents, no external coding models, no cross-branch/model inspection, no paid/cloud services).
 
