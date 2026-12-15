@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Warehouse-001 — Sonnet</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header>
+    <strong>Warehouse-001 — Sonnet</strong>
+    <span id="ws-banner" role="status"></span>
+    <label class="ws">Workspace
+      <select id="workspace">
+        <option value="demo">Demo (sample data)</option>
+        <option value="live">Live (your data)</option>
+      </select>
+    </label>
+  </header>
+  <div class="layout">
+    <nav aria-label="Main">
+      <a href="#/dashboard" data-nav="dashboard">Today <kbd>g d</kbd></a>
+      <a href="#/sales" data-nav="sales">Sales orders <kbd>g s</kbd></a>
+      <a href="#/purchases" data-nav="purchases">Purchasing <kbd>g p</kbd></a>
+      <a href="#/stock" data-nav="stock">Stock <kbd>g k</kbd></a>
+      <a href="#/history" data-nav="history">Movement history <kbd>g h</kbd></a>
+      <a href="#/reconcile" data-nav="reconcile">Reconciliation <kbd>g r</kbd></a>
+      <a href="#/setup" data-nav="setup">Setup <kbd>g u</kbd></a>
+      <p class="hint"><kbd>/</kbd> filter · <kbd>n</kbd> new · <kbd>Esc</kbd> close</p>
+    </nav>
+    <main id="main" tabindex="-1"></main>
+  </div>
+  <dialog id="dialog"></dialog>
+  <div id="toast" role="alert" aria-live="assertive"></div>
+  <script src="/app.js"></script>
+</body>
+</html>
