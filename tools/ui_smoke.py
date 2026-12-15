@@ -104,6 +104,8 @@ class Page:
     # -- user actions --
     def goto(self, route, heading):
         self.js(f"location.hash = {json.dumps(route)}")
+        self.wait(f"document.querySelector('main').dataset.route === {json.dumps(route)} && !document.querySelector('main').inert",
+                  f"{route} to draw")
         self.see(heading, "main h1")
 
     def see(self, text, selector="main"):
@@ -113,6 +115,8 @@ class Page:
     def click(self, label, scope="main"):
         find = (f"[...document.querySelectorAll('{scope} button')].find(b => b.textContent.trim() === "
                 f"{json.dumps(label)})")
+        if scope == "main":
+            self.wait("!document.querySelector('main').inert", "page to finish loading")
         self.wait(find, f"button '{label}'")
         self.js(f"{find}.click()")
 
@@ -250,6 +254,45 @@ def scenario(page, shots, step):
     page.shot(shots, "reconciliation")
     step("history lists movements; reconciliation agrees")
 
+    def key(k):
+        page.js(f"document.body.dispatchEvent(new KeyboardEvent('keydown', {{key: {json.dumps(k)}, bubbles: true}}))")
+
+    key("g"), key("s")
+    page.see("Sales orders", "main h1")
+    key("n")
+    page.wait("document.querySelector('dialog').open", "dialog from the n shortcut")
+    page.click("Add line", "dialog")
+    page.choose(".line:nth-child(1) select", "W-100")
+    page.fill(".line input", 2, 0)
+    page.js("(() => { const row = document.querySelectorAll('dialog .line')[1];"
+            " const s = row.querySelector('select'); s.value = [...s.options].find(o => o.text.startsWith('G-200')).value;"
+            " row.querySelector('input').value = '3'; })()")
+    page.submit()
+    page.see("Draft", "main h1")
+    page.open_dialog("Edit draft")
+    page.fill(".line input", 4, 0)
+    page.submit()
+    page.wait("document.querySelector('main tbody tr').cells[2].innerText === '4'", "edited quantity")
+    page.click("Confirm order")
+    page.click("Allocate all available")
+    page.see("Allocated", "main h1")
+    page.open_dialog("Ship…")
+    page.submit()
+    page.see("Shipped", "main h1")
+    assert page.row("W-100")[5] == "4" and page.row("G-200")[5] == "3", "both lines shipped"
+    step("keyboard g s / n; two-line draft created, edited, allocated and shipped together")
+
+    page.goto("#/setup", "Setup")
+    page.open_dialog("Reset demo data…")
+    page.fill("input[name=confirm]", "reset")
+    page.js("document.querySelector('dialog button[type=submit]').click()")
+    page.see("Type RESET DEMO to confirm.", "dialog .error")
+    page.fill("input[name=confirm]", "RESET DEMO")
+    page.submit()
+    page.goto("#/dashboard", "Today")
+    page.see("128 units on hand")
+    step("demo reset needs the exact phrase, then restores the fixture")
+
     page.js("(() => { const s = document.querySelector('#workspace'); s.value = 'live';"
             " s.dispatchEvent(new Event('change', {bubbles: true})); })()")
     page.see("LIVE DATA", "#ws-banner")
@@ -268,8 +311,7 @@ def stop_tree(process):
     """End a process this script started, with its children (headless Chrome forks several)."""
     if os.name == "nt":
         subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"], capture_output=True)
-    else:
-        process.kill()
+    process.kill()  # also covers the root process if taskkill missed it
     try:
         process.wait(timeout=20)
     except subprocess.TimeoutExpired:
@@ -304,6 +346,12 @@ def main():
             except OSError:
                 pass
             time.sleep(0.1)
+        for _ in range(300):  # first start creates and seeds the database
+            try:
+                with OPENER.open(f"http://127.0.0.1:{port}/api/identity", timeout=2):
+                    break
+            except OSError:
+                time.sleep(0.1)
         page = Page(targets[0]["webSocketDebuggerUrl"])
         for domain in ("Runtime", "Log", "Page"):
             page.send(f"{domain}.enable")

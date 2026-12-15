@@ -31,6 +31,10 @@ def text(value, label, required=True, limit=300) -> str:
         value = ""
     if not isinstance(value, str):
         raise DomainError(f"{label} must be text.")
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        raise DomainError(f"{label} contains characters that cannot be stored.")
     value = value.strip()
     if required and not value:
         raise DomainError(f"{label} is required.")

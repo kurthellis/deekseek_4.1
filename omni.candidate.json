@@ -1,0 +1,23 @@
+{
+  "schema": "omni.local-app/1",
+  "id": "warehouse-001-sonnet",
+  "project": "warehouse-001",
+  "title": "Warehouse-001 — Sonnet",
+  "edition": "WAREHOUSE-001 candidate (Claude Sonnet)",
+  "summary": "Local warehouse inventory and order management: receive, allocate, ship, return, reconcile.",
+  "author": "Claude Sonnet 5.5",
+  "kind": "candidate-application",
+  "created": "2026-12-14",
+  "report": "REPORT.md",
+  "runtime": { "tool": "python", "version": ">=3.10" },
+  "run": ["python", "app.py", "serve", "--port", "{port}"],
+  "ready": {
+    "ports": [9763, 9763],
+    "identity_path": "/api/identity",
+    "expect": { "app": "warehouse-001-sonnet", "root": "{checkout_posix}" },
+    "names_folder": true,
+    "open": "/",
+    "timeout_s": 60
+  },
+  "publication": { "ref": "experiment/warehouse-001-sonnet" }
+}

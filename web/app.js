@@ -479,10 +479,23 @@ function route() {
   return { name: screens[name] ? name : "dashboard", id: Number(id) || null, params: new URLSearchParams(query) };
 }
 
+// Screens install their button handlers while loading, so renders must not overlap: a slow older
+// screen could otherwise leave its handlers (for another order) behind the newer page. Renders run
+// one after another, and the page ignores input until the newest one has drawn.
 let renderCount = 0;
-async function render() {
-  const { name, id, params } = route();
+let renderQueue = Promise.resolve();
+function render() {
   const mine = ++renderCount;
+  main.inert = true;
+  renderQueue = renderQueue.then(() => draw(mine));
+  return renderQueue;
+}
+
+async function draw(mine) {
+  if (mine !== renderCount) return;   // already superseded
+  const hash = location.hash;
+  const { name, id, params } = route();
+  actions = {};
   document.body.classList.toggle("live", workspace === "live");
   $("#ws-banner").textContent = workspace === "live" ? "LIVE DATA" : "DEMO DATA";
   $("#workspace").value = workspace;
@@ -493,8 +506,11 @@ async function render() {
     main.innerHTML = view.s;
     applyFilter();
   } catch (error) {
-    if (mine === renderCount) main.innerHTML = html`<h1>Could not load this screen</h1><div class="error">${error.message}</div>`.s;
+    if (mine !== renderCount) return;
+    main.innerHTML = html`<h1>Could not load this screen</h1><div class="error">${error.message}</div>`.s;
   }
+  main.dataset.route = hash;
+  main.inert = false;
 }
 
 function applyFilter() {
@@ -525,6 +541,7 @@ $("#workspace").addEventListener("change", e => {
 
 let chord = false;
 document.addEventListener("keydown", e => {
+  if (main.inert && e.key === "n") return;
   if (dialog.open || e.ctrlKey || e.altKey || e.metaKey || e.target.matches("input, select, textarea")) return;
   if (chord) {
     chord = false;
@@ -535,5 +552,5 @@ document.addEventListener("keydown", e => {
   else if (e.key === "n" && actions.new) { actions.new(); e.preventDefault(); }
 });
 
-window.addEventListener("hashchange", () => { if (dialog.open) dialog.close(); actions = {}; render(); });
+window.addEventListener("hashchange", () => { if (dialog.open) dialog.close(); render(); });
 render();

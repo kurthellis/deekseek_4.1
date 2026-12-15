@@ -1,0 +1,2 @@
+# No third-party dependencies: Python 3.10+ standard library only (tested with 3.12.10 on Windows).
+# The browser UI is plain HTML, CSS and JavaScript with no build step.
