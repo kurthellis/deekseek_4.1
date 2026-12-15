@@ -422,6 +422,7 @@ App.viewPurchasing = async function (el, query) {
   const active = query.queue === 'receiving' ? 'receiving' : (query.status || 'all');
   const chip = (key, label, href) => '<a class="tab ' + (active === key ? 'active' : '') + '" href="' + href + '">' + label + '</a>';
   let html = pageHead('Purchasing', 'Purchase orders, outstanding quantities and receiving history.',
+    '<button class="btn" onclick="App.openSupplierModal()">+ New supplier</button>' +
     '<button class="btn primary" onclick="App.openPOModal()">+ New purchase order</button>');
   html += '<div class="tabs">' + chip('all', 'All', '#/purchasing') + chip('receiving', 'Receiving queue', '#/purchasing?queue=receiving') +
     chip('DRAFT', 'Drafts', '#/purchasing?status=DRAFT') + chip('OPEN', 'Open', '#/purchasing?status=OPEN') +
@@ -547,6 +548,32 @@ App.openCancelPOModal = async function (id) {
   });
 };
 
+App.openSupplierModal = function () {
+  openModal({
+    title: 'New supplier', submitLabel: 'Create supplier',
+    body: '<div class="form-grid">' +
+      field('Supplier code *', '<input name="code" required maxlength="32" placeholder="e.g. SUP-003">') +
+      field('Name *', '<input name="name" required maxlength="120" placeholder="Supplier legal name">') +
+      field('Email', '<input name="email" type="email" maxlength="200" placeholder="orders@example.test">') +
+      '</div>',
+    onSubmit: async (fd) => api('POST', '/api/suppliers', { code: fd.get('code'), name: fd.get('name'), email: fd.get('email') || '' }),
+    after: async (res) => { toast('Supplier ' + res.code + ' created.', 'ok'); await App.refresh(); }
+  });
+};
+
+App.openCustomerModal = function () {
+  openModal({
+    title: 'New customer', submitLabel: 'Create customer',
+    body: '<div class="form-grid">' +
+      field('Customer code *', '<input name="code" required maxlength="32" placeholder="e.g. CUST-003">') +
+      field('Name *', '<input name="name" required maxlength="120" placeholder="Customer legal name">') +
+      field('Email', '<input name="email" type="email" maxlength="200" placeholder="buying@example.test">') +
+      '</div>',
+    onSubmit: async (fd) => api('POST', '/api/customers', { code: fd.get('code'), name: fd.get('name'), email: fd.get('email') || '' }),
+    after: async (res) => { toast('Customer ' + res.code + ' created.', 'ok'); await App.refresh(); }
+  });
+};
+
 App.viewSales = async function (el, query) {
   const qs = new URLSearchParams();
   if (query.queue) qs.set('queue', query.queue);
@@ -555,6 +582,7 @@ App.viewSales = async function (el, query) {
   const active = query.queue || query.status || 'all';
   const chip = (key, label, href) => '<a class="tab ' + (active === key ? 'active' : '') + '" href="' + href + '">' + label + '</a>';
   let html = pageHead('Sales orders', 'Demand, reservations, shipments and cancellations.',
+    '<button class="btn" onclick="App.openCustomerModal()">+ New customer</button>' +
     '<button class="btn primary" onclick="App.openSOModal()">+ New sales order</button>');
   html += '<div class="tabs">' + chip('all', 'All', '#/sales') + chip('shipping', 'Shipping queue', '#/sales?queue=shipping') +
     chip('backordered', 'Backordered', '#/sales?queue=backordered') + chip('OPEN', 'Open', '#/sales?status=OPEN') +
