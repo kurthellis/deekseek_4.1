@@ -78,6 +78,7 @@ class Server(ThreadingHTTPServer):
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "Warehouse"
+    timeout = 30  # a stalled client cannot hold a worker thread for ever
 
     def log_message(self, fmt, *args):
         log.info("%s %s", self.address_string(), fmt % args)

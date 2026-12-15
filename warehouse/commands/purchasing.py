@@ -25,6 +25,9 @@ def save(ctx, p):
         order = row(ctx.conn, "purchase_orders", p["id"], "Purchase order")
         if order["state"] != "draft":
             raise DomainError("Only draft purchase orders can be edited.")
+        if ctx.conn.execute("SELECT 1 FROM purchase_order_lines WHERE order_id=? AND cancelled>0",
+                            (order["id"],)).fetchone():
+            raise DomainError("This draft has cancelled quantities on record; create a new order instead.")
         if p.get("version") != order["version"]:
             raise Conflict("The order changed since you opened it. Reload and edit again.")
         order_id, action = order["id"], "edited"

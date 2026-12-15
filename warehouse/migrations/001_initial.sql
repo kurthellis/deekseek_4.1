@@ -156,6 +156,10 @@ CREATE TABLE order_events (
 );
 
 CREATE INDEX ix_pol_order ON purchase_order_lines(order_id);
+CREATE INDEX ix_pol_product ON purchase_order_lines(product_id);
+CREATE INDEX ix_mov_po_line ON stock_movements(po_line_id) WHERE po_line_id IS NOT NULL;
+CREATE INDEX ix_mov_so_line ON stock_movements(so_line_id) WHERE so_line_id IS NOT NULL;
+CREATE INDEX ix_mov_location ON stock_movements(location_id);
 CREATE INDEX ix_sol_order ON sales_order_lines(order_id);
 CREATE INDEX ix_sol_product ON sales_order_lines(product_id);
 CREATE INDEX ix_mov_stock ON stock_movements(product_id, location_id);

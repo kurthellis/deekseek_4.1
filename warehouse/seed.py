@@ -1,7 +1,9 @@
 """Deterministic demo fixture, posted through the same commands the UI uses."""
 import datetime
+import json
 
 from .commands import execute
+from .common import Conflict
 from .db import connect
 
 
@@ -23,7 +25,17 @@ def seed(db_path) -> bool:
     step = iter(range(1, 1000))
 
     def run(name, payload, key=None):
-        return execute(db_path, name, payload, key or f"seed-{next(step):04d}")[0]
+        key = key or f"seed-{next(step):04d}"
+        try:
+            return execute(db_path, name, payload, key)[0]
+        except Conflict:
+            # A first run interrupted on an earlier day: that step (its dates differ) already posted.
+            reader = connect(db_path, read_only=True)
+            try:
+                return json.loads(reader.execute("SELECT result_json FROM operations WHERE idem_key=?",
+                                                 (key,)).fetchone()[0])
+            finally:
+                reader.close()
 
     today = datetime.date.today()
     day = lambda n: (today + datetime.timedelta(days=n)).isoformat()

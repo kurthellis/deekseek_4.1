@@ -192,8 +192,9 @@ def _safe_cell(value):
 def export_csv(conn, report):
     if report == "stock":
         header = ["sku", "name", "unit", "bin", "on_hand", "reserved", "available"]
+        empty = [{"code": "", "on_hand": 0, "reserved": 0}]
         rows = [[p["sku"], p["name"], p["unit"], b["code"], b["on_hand"], b["reserved"], b["on_hand"] - b["reserved"]]
-                for p in stock_summary(conn) for b in p["bins"]]
+                for p in stock_summary(conn) for b in p["bins"] or empty]
     elif report == "movements":
         header = ["id", "created_at", "kind", "sku", "bin", "quantity", "reason", "operation_id",
                   "purchase_order", "sales_order"]

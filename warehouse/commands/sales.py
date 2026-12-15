@@ -16,6 +16,9 @@ def save(ctx, p):
         order = row(ctx.conn, "sales_orders", p["id"], "Sales order")
         if order["state"] != "draft":
             raise DomainError("Only draft sales orders can be edited.")
+        if ctx.conn.execute("SELECT 1 FROM sales_order_lines WHERE order_id=? AND cancelled>0",
+                            (order["id"],)).fetchone():
+            raise DomainError("This draft has cancelled quantities on record; create a new order instead.")
         if p.get("version") != order["version"]:
             raise Conflict("The order changed since you opened it. Reload and edit again.")
         order_id, action = order["id"], "edited"
@@ -88,7 +91,9 @@ def allocate(ctx, p):
                 want -= take
                 allocated += take
         short += want
-    ctx.conn.execute("UPDATE sales_orders SET allocation_attempted=1, version=version+1 WHERE id=?", (order["id"],))
+    # "Backordered" records that an allocation came up short.
+    ctx.conn.execute("UPDATE sales_orders SET allocation_attempted=MAX(allocation_attempted, ?), version=version+1"
+                     " WHERE id=?", (int(short > 0), order["id"]))
     ctx.log("sales", order["id"], "allocated", status_of(ctx.conn, order["id"]),
             f"{allocated} reserved, {short} short")
     return {"id": order["id"], "allocated": allocated, "short": short}
@@ -121,7 +126,7 @@ def release(ctx, p):
             raise DomainError(f"Only {line['reserved']} reserved on that line.")
         _release(ctx, line, quantity)
         total += quantity
-    _touch(ctx, order["id"])
+    ctx.conn.execute("UPDATE sales_orders SET allocation_attempted=0, version=version+1 WHERE id=?", (order["id"],))
     ctx.log("sales", order["id"], "released reservation", status_of(ctx.conn, order["id"]), f"{total} released")
     return {"id": order["id"], "released": total}
 

@@ -57,6 +57,8 @@ def items(value, label):
 
 
 def row(conn, table, ident, label):
+    if ident is None:
+        raise DomainError(f"Choose a {label.lower()}.")
     ident = integer(ident, label + " id", 1, 2**62)
     found = conn.execute(f"SELECT * FROM {table} WHERE id = ?", (ident,)).fetchone()
     if found is None:

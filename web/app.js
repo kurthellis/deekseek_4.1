@@ -379,14 +379,19 @@ async function stockForm(type, productId, locationId) {
 
 screens.stock = async (id, params) => {
   if (id) return productDetail(id);
-  const rows = listRows(await get("stock"), params, { low: p => p.low, short: p => p.unallocated > 0 });
+  const all = await get("stock");
+  const rows = listRows(all, params, { low: p => p.low, short: p => p.unallocated > 0 });
+  const byBin = rows.flatMap(p => p.bins.map(b => ({ ...b, sku: p.sku, name: p.name })))
+    .sort((x, y) => x.code.localeCompare(y.code) || x.sku.localeCompare(y.sku));
   actions = { transfer: () => stockForm("transfer"), adjust: () => stockForm("adjust"), opening: () => stockForm("opening") };
   return html`<h1>Stock</h1><div class="bar">${act("transfer", "Move between bins…")}${act("adjust", "Adjust…")}${act("opening", "Opening balance…")}</div>
   ${filterBar([["", "All products"], ["low", "Low stock"], ["short", "With unallocated demand"]], params, "stock")}
   ${table([["SKU", p => html`<a href="#/stock/${p.product_id}">${p.sku}</a>`], ["Name", p => html`${p.name} ${p.low && badge("Low", "warn")}`],
     ["Bins (on hand)", p => p.bins.map(b => `${b.code}: ${b.on_hand}`).join(", ") || "—"], ["On hand", p => p.on_hand, "num"],
     ["Reserved", p => p.reserved, "num"], ["Available", p => p.available, "num"], ["Unallocated demand", p => p.unallocated, "num"],
-    ["Incoming", p => p.incoming, "num"], ["Unit", p => p.unit]], rows, "No products match. Add products under Setup.")}`;
+    ["Incoming", p => p.incoming, "num"], ["Unit", p => p.unit]], rows, "No products match. Add products under Setup.")}
+  <h2>What is in each bin</h2>${table([["Bin", b => b.code], ["SKU", b => html`<a href="#/stock/${b.product_id}">${b.sku}</a>`], ["Name", b => b.name],
+    ["On hand", b => b.on_hand, "num"], ["Reserved", b => b.reserved, "num"], ["Available", b => b.on_hand - b.reserved, "num"]], byBin, "All bins are empty.")}`;
 };
 
 const KINDS = { opening: "Opening", receipt: "Receipt", shipment: "Shipment", transfer_out: "Transfer out", transfer_in: "Transfer in", return: "Return", adjustment: "Adjustment" };
@@ -412,8 +417,8 @@ async function productDetail(id) {
 }
 
 screens.history = async (id, params) => {
-  const rows = await get(`movements?kind=${encodeURIComponent(params.get("status") || "")}`);
-  return html`<h1>Movement history</h1><p class="sub">Posted movements are permanent; corrections are new entries. Newest 500 shown; the export has all.</p>
+  const rows = await get(`movements?kind=${encodeURIComponent(params.get("status") || "")}&q=${encodeURIComponent(params.get("q") || "")}`);
+  return html`<h1>Movement history</h1><p class="sub">Posted movements are permanent; corrections are new entries. Newest 500 matches shown; the export has all. Press Enter in the filter to search all history by SKU, bin or reason.</p>
   ${filterBar([["", "All types"], ...Object.entries(KINDS)], params, "movements")}${movementTable(rows)}`;
 };
 
@@ -507,8 +512,9 @@ main.addEventListener("click", e => {
 });
 main.addEventListener("input", e => { if (e.target.id === "filter") applyFilter(); });
 main.addEventListener("change", e => {
-  if (e.target.id !== "status") return;
-  const params = new URLSearchParams({ status: e.target.value, q: $("#filter", main).value });
+  // On the history screen, committing the filter searches the whole ledger on the server.
+  if (e.target.id !== "status" && !(e.target.id === "filter" && route().name === "history")) return;
+  const params = new URLSearchParams({ status: $("#status", main).value, q: $("#filter", main).value });
   location.hash = `#/${route().name}?${params}`;
 });
 $("#workspace").addEventListener("change", e => {
