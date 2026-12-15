@@ -1,0 +1,4 @@
+# WAREHOUSE-001 — DeepSeek has NO third-party runtime or test dependencies.
+# It uses only the Python 3.10+ standard library (sqlite3, http.server, threading, unittest, ...)
+# and a static vanilla JavaScript/CSS front end. There is therefore no package lock to install.
+# Verified locally with CPython 3.12.10 on Windows (SQLite bundled with the interpreter).

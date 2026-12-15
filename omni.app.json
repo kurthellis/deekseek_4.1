@@ -1,0 +1,69 @@
+{
+  "schema": "omni.app/1",
+  "id": "warehouse-001-deepseek",
+  "name": "Warehouse-001 — DeepSeek",
+  "summary": "Local warehouse inventory and order management: purchasing receipts, reservations, partial shipments, cancellations, returns, bin transfers, adjustments, ledger audit, reconciliation and CSV export. Stdlib Python + SQLite + static UI; port 9761; identity GET /api/health {app: warehouse-001-deepseek, root}.",
+  "repo": "https://github.com/kurthellis/deekseek_4.1",
+  "components": [
+    {
+      "id": "warehouse",
+      "name": "Warehouse-001 (DeepSeek)",
+      "kind": "server",
+      "default": true,
+      "run": {
+        "tool": "python",
+        "args": [
+          "-m",
+          "app",
+          "--host",
+          "127.0.0.1",
+          "--port",
+          "{port}",
+          "--data-dir",
+          "{data:warehouse-data}",
+          "--no-browser"
+        ]
+      },
+      "ports": {
+        "range": [
+          9761,
+          9761
+        ],
+        "preferred": 9761
+      },
+      "identity": {
+        "path": "/api/health",
+        "expect": {
+          "app": "warehouse-001-deepseek",
+          "root": "{checkout_posix}"
+        },
+        "timeout_s": 60
+      },
+      "open": "/",
+      "stop": {
+        "method": "terminate",
+        "grace_s": 5
+      },
+      "idle_shutdown": {
+        "allowed": false
+      }
+    }
+  ],
+  "data": [
+    {
+      "id": "warehouse-data",
+      "class": "owner",
+      "summary": "Warehouse SQLite database, pre-reset backups and logs (data/warehouse.db, data/backups, data/logs).",
+      "backup": "required",
+      "location": "{checkout}/data",
+      "legacy_paths": [
+        "{checkout}/data"
+      ],
+      "writers": "single_writer",
+      "format_version": "warehouse-sqlite/1",
+      "migration": {
+        "strategy": "app_migrates_on_start"
+      }
+    }
+  ]
+}

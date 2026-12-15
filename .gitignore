@@ -1,0 +1,12 @@
+# runtime data (SQLite database, backups, logs) is created next to the app, never committed
+/data/
+*.db
+*.db-wal
+*.db-shm
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+# pandoc / editor artifacts
+*.tmp
+*.log
