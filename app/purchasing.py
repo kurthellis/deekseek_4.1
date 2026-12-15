@@ -165,9 +165,16 @@ def create_purchase_order(db_path, data):
     post_now = data.get("post_now", False)
     if not isinstance(post_now, bool):
         raise ValidationError("post_now must be true or false.", code="INVALID_FIELD")
+    # Optional key: when supplied, a retried create returns the original order.
+    key = idempotency_key(data) if data.get("idempotency_key") is not None else None
+    payload = request_payload(data)
     now = dbm.utcnow()
     try:
         with dbm.write_tx(db_path) as conn:
+            if key:
+                req_hash, stored = idem_lookup(conn, "po_create", key, payload)
+                if stored is not None:
+                    return replayed(stored)
             supplier_id, expected_date, notes, lines = _validate_draft_input(conn, data)
             cur = conn.execute(
                 "INSERT INTO purchase_orders(supplier_id, status, expected_date, notes, created_at, updated_at)"
@@ -178,7 +185,10 @@ def create_purchase_order(db_path, data):
                       "Draft created with %d line(s)." % len(lines), now)
             if post_now:
                 _post_po(conn, po_id, now)
-            return _po_detail(conn, po_id)
+            response = _po_detail(conn, po_id)
+            if key:
+                idem_store(conn, "po_create", key, req_hash, response)
+            return response
     except sqlite3.IntegrityError as exc:
         raise handle_integrity_error(exc) from exc
 

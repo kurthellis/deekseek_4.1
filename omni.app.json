@@ -1,13 +1,13 @@
 {
   "schema": "omni.app/1",
-  "id": "warehouse-001-deepseek",
-  "name": "Warehouse-001 — DeepSeek",
-  "summary": "Local warehouse inventory and order management: purchasing receipts, reservations, partial shipments, cancellations, returns, bin transfers, adjustments, ledger audit, reconciliation and CSV export. Stdlib Python + SQLite + static UI; port 9761; identity GET /api/health {app: warehouse-001-deepseek, root}.",
+  "id": "warehouse-002-sonnet-rescue",
+  "name": "Warehouse-002 — Sonnet Rescue",
+  "summary": "Local warehouse inventory and order management: purchasing receipts, reservations, partial shipments, cancellations, returns, bin transfers, adjustments, ledger audit, reconciliation and CSV export. Stdlib Python + SQLite + static UI; port 9765; identity GET /api/health {app: warehouse-002-sonnet-rescue, root}.",
   "repo": "https://github.com/kurthellis/deekseek_4.1",
   "components": [
     {
       "id": "warehouse",
-      "name": "Warehouse-001 (DeepSeek)",
+      "name": "Warehouse-002 (Sonnet Rescue)",
       "kind": "server",
       "default": true,
       "run": {
@@ -26,15 +26,15 @@
       },
       "ports": {
         "range": [
-          9761,
-          9761
+          9765,
+          9765
         ],
-        "preferred": 9761
+        "preferred": 9765
       },
       "identity": {
         "path": "/api/health",
         "expect": {
-          "app": "warehouse-001-deepseek",
+          "app": "warehouse-002-sonnet-rescue",
           "root": "{checkout_posix}"
         },
         "timeout_s": 60
@@ -60,7 +60,7 @@
         "{checkout}/data"
       ],
       "writers": "single_writer",
-      "format_version": "warehouse-sqlite/1",
+      "format_version": "warehouse-sqlite/2",
       "migration": {
         "strategy": "app_migrates_on_start"
       }

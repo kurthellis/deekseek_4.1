@@ -7,7 +7,8 @@ from datetime import datetime, timezone
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCHEMA_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "schema.sql")
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
+SCHEMA_V2_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "schema_v2.sql")
 BUSY_TIMEOUT_MS = 15000
 
 
@@ -39,12 +40,22 @@ def _apply_schema(conn):
     try:
         conn.execute(
             "INSERT INTO schema_migrations(version, name, applied_at) VALUES (?, ?, ?)",
-            (SCHEMA_VERSION, "001_initial_warehouse_schema", utcnow()),
+            (1, "001_initial_warehouse_schema", utcnow()),
         )
         conn.execute("COMMIT")
     except Exception:
         conn.execute("ROLLBACK")
         raise
+
+
+def _apply_v2(conn):
+    """Additive migration: no table or data changes, safe to repeat."""
+    with open(SCHEMA_V2_PATH, "r", encoding="utf-8") as fh:
+        script = fh.read()
+    conn.executescript(
+        "BEGIN IMMEDIATE;\n" + script
+        + "INSERT OR IGNORE INTO schema_migrations(version, name, applied_at)"
+        + " VALUES (2, '002_immutable_documents', '%s');\nCOMMIT;" % utcnow())
 
 
 def init_db(db_path):
@@ -71,6 +82,7 @@ def init_db(db_path):
                     "Database schema version %s is newer than this application supports (%s)."
                     % (have["version"], SCHEMA_VERSION)
                 )
+        _apply_v2(conn)
     finally:
         conn.close()
 

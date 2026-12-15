@@ -68,7 +68,7 @@ def _so_detail(conn, order_id):
             " WHERE sol.order_id = ? ORDER BY sol.line_no", (order_id,)).fetchall():
         line = dict(r)
         line["qty_remaining"] = line["qty_ordered"] - line["qty_shipped"] - line["qty_canceled"]
-        line["qty_backordered"] = line["qty_remaining"] - line["qty_reserved"]
+        line["qty_backordered"] = (line["qty_remaining"] - line["qty_reserved"]) if detail["status"] == "OPEN" else 0
         lines.append(line)
     detail["lines"] = lines
     detail["totals"] = {
@@ -116,7 +116,7 @@ def list_sales_orders(db_path, status=None, search=None, queue=None):
     for r in rows:
         item = dict(r)
         item["remaining"] = item["ordered"] - item["shipped"] - item["canceled"]
-        item["backordered"] = item["remaining"] - item["reserved"]
+        item["backordered"] = item["remaining"] - item["reserved"] if item["status"] == "OPEN" else 0
         item["overdue"] = bool(item["status"] == "OPEN" and item["due_date"]
                                and item["due_date"] < today and item["remaining"] > 0)
         if statuses and item["status"] not in statuses:
@@ -215,9 +215,16 @@ def create_sales_order(db_path, data):
     post_now = data.get("post_now", False)
     if not isinstance(post_now, bool):
         raise ValidationError("post_now must be true or false.", code="INVALID_FIELD")
+    # Optional key: when supplied, a retried create returns the original order.
+    key = idempotency_key(data) if data.get("idempotency_key") is not None else None
+    payload = request_payload(data)
     now = dbm.utcnow()
     try:
         with dbm.write_tx(db_path) as conn:
+            if key:
+                req_hash, stored = idem_lookup(conn, "so_create", key, payload)
+                if stored is not None:
+                    return replayed(stored)
             customer_id, due_date, notes, lines = _validate_so_input(conn, data)
             cur = conn.execute(
                 "INSERT INTO sales_orders(customer_id, status, due_date, notes, created_at, updated_at)"
@@ -228,7 +235,10 @@ def create_sales_order(db_path, data):
                       "Draft created with %d line(s)." % len(lines), now)
             if post_now:
                 _post_so(conn, order_id, now)
-            return _so_detail(conn, order_id)
+            response = _so_detail(conn, order_id)
+            if key:
+                idem_store(conn, "so_create", key, req_hash, response)
+            return response
     except sqlite3.IntegrityError as exc:
         raise handle_integrity_error(exc) from exc
 

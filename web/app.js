@@ -1,4 +1,4 @@
-/* Warehouse-001 — DeepSeek · vanilla JS single-page UI (no build step, no external assets) */
+/* Warehouse-002 — Sonnet Rescue · vanilla JS single-page UI (no build step, no external assets) */
 'use strict';
 
 const App = { state: { master: null, route: [], query: {}, modal: null } };
@@ -24,7 +24,7 @@ async function api(method, path, body) {
   let res;
   try { res = await fetch(path, opts); }
   catch (e) {
-    const err = new Error('Cannot reach the local Warehouse-001 server. Check that it is running, then retry — this action is safe to retry.');
+    const err = new Error('Cannot reach the local Warehouse-002 server. Check that it is running, then retry — this action is safe to retry.');
     err.code = 'NETWORK'; throw err;
   }
   let data = null;
@@ -59,7 +59,7 @@ function field(label, inputHtml, hint) {
   return '<div class="field"><label>' + esc(label) + '</label>' + inputHtml + (hint ? '<span class="hint">' + esc(hint) + '</span>' : '') + '</div>';
 }
 function productOptions(products, selectedId, includeInactive) {
-  return products.filter((p) => includeInactive || p.active).map((p) =>
+  return products.filter((p) => includeInactive || p.active || p.id === Number(selectedId)).map((p) =>
     '<option value="' + p.id + '"' + (Number(selectedId) === p.id ? ' selected' : '') + '>' +
     esc(p.sku + ' — ' + p.name + ' (' + p.unit + ')') + '</option>').join('');
 }
@@ -208,7 +208,7 @@ App.viewDashboard = async function (el) {
     '<div class="kpi ' + (rec.ok ? 'good' : 'bad') + '"><div class="label">Reconciliation</div><div class="value">' + (rec.ok ? 'OK' : rec.issue_count + ' issue' + (rec.issue_count === 1 ? '' : 's')) + '</div><div class="sub">projection vs ledger</div></div>' +
     '</div>';
   html += rec.ok
-    ? '<div class="banner ok"><b>Ledger reconciled.</b> Stock balances and reservations match the immutable movement ledger. Checked ' + esc(fmtTime(rec.checked_at)) + '.</div>'
+    ? '<div class="banner ok"><b>Ledger reconciled.</b> Stock balances and reservations match the immutable movement and reservation logs. Checked ' + esc(fmtTime(rec.checked_at)) + '.</div>'
     : '<div class="banner bad"><b>Reconciliation found ' + rec.issue_count + ' discrepancy(ies).</b> Open <a href="#/reconciliation">Reconciliation</a> to inspect evidence. Nothing is repaired automatically.</div>';
   if (s.low_stock_count) {
     html += '<div class="card"><div class="card-head"><h3>Low stock</h3><a class="btn sm" href="#/inventory?low=1">Open inventory</a></div>' +
@@ -496,6 +496,7 @@ App.openPOModal = async function (id) {
       if (!body.lines.length) throw new Error('Add at least one order line.');
       if (po) return api('PUT', '/api/purchase-orders/' + po.id, body);
       body.post_now = !!fd.get('post_now');
+      body.idempotency_key = key;
       return api('POST', '/api/purchase-orders', body);
     },
     after: async (res) => {
@@ -709,6 +710,7 @@ App.openSOModal = async function (id) {
       if (!body.lines.length) throw new Error('Add at least one order line.');
       if (o) return api('PUT', '/api/sales-orders/' + o.id, body);
       body.post_now = !!fd.get('post_now');
+      body.idempotency_key = key;
       return api('POST', '/api/sales-orders', body);
     },
     after: async (res) => {
@@ -920,7 +922,7 @@ async function init() {
     document.getElementById('conn-dot').className = 'dot ok';
     document.getElementById('conn-label').textContent = 'Server ready';
     document.getElementById('app-meta').textContent = 'SQLite · schema v' + h.schema_version + ' · port ' + h.port + ' · ' + h.model;
-    document.title = h.title || 'Warehouse-001 — DeepSeek';
+    document.title = h.title || 'Warehouse-002 — Sonnet Rescue';
   } catch (err) {
     document.getElementById('conn-dot').className = 'dot bad';
     document.getElementById('conn-label').textContent = 'Server unreachable';

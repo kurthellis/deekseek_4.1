@@ -1,10 +1,10 @@
-# Warehouse-001 — DeepSeek · Architecture Note
+# Warehouse-002 — Sonnet Rescue · Architecture Note
 
 ## Stack and shape (why)
 
 - **Python 3.10+ standard library only** (`sqlite3`, `http.server.ThreadingHTTPServer`, `threading`, `json`, `csv`, `unittest`). Zero pip dependencies means no install friction, no lockfile drift and easy inspection. Verified with CPython 3.12.10 on Windows.
 - **SQLite** in WAL mode is the system of record (`data/warehouse.db`). One connection per HTTP request, explicit transactions, `PRAGMA foreign_keys=ON`, `synchronous=FULL`.
-- **Static single-page UI** (`web/index.html`, `web/styles.css`, `web/app.js`, no build step, no external assets) talks to a JSON API on `127.0.0.1:9761`.
+- **Static single-page UI** (`web/index.html`, `web/styles.css`, `web/app.js`, no build step, no external assets) talks to a JSON API on `127.0.0.1:9765`.
 - Modules separate concerns: `app/db.py` connections/migrations; `app/common.py` validation/idempotency/ledger helpers; `app/catalog.py` master data; `app/purchasing.py`; `app/sales.py`; `app/returns.py`; `app/operations.py` transfers; `app/adjustments.py`; `app/ledger.py` read models/CSV; `app/reporting.py` reconciliation/dashboard/reset; `app/fixture.py` deterministic seed; `app/server.py` HTTP boundary; `app/launcher.py` one-click launch.
 
 ## Domain model and sources of truth
@@ -52,7 +52,7 @@
 
 ## API and module boundaries
 
-- JSON API under `/api/*` (all errors `{"error":{"code","message","details?"}}`): health `GET /api/health` (`app: warehouse-001-deepseek`, model, root, port, schema/fixture versions); `GET /api/master`, `/api/summary`, `/api/reconcile`; CRUD for products/locations/suppliers/customers; purchase orders (`POST /api/purchase-orders`, `PUT /{id}`, `POST /{id}/post|receive|cancel`); sales orders (`POST`, `PUT /{id}`, `POST /{id}/post|allocate|ship|cancel`); `POST /api/returns`; `POST /api/transfers`; `POST /api/adjustments`; reads `/api/shipments`, `/api/returns`, `/api/movements` (filters); CSV `/api/export/stock.csv`, `/api/export/movements.csv`; `POST /api/reset-demo`.
+- JSON API under `/api/*` (all errors `{"error":{"code","message","details?"}}`): health `GET /api/health` (`app: warehouse-002-sonnet-rescue`, model, root, port, schema/fixture versions); `GET /api/master`, `/api/summary`, `/api/reconcile`; CRUD for products/locations/suppliers/customers; purchase orders (`POST /api/purchase-orders`, `PUT /{id}`, `POST /{id}/post|receive|cancel`); sales orders (`POST`, `PUT /{id}`, `POST /{id}/post|allocate|ship|cancel`); `POST /api/returns`; `POST /api/transfers`; `POST /api/adjustments`; reads `/api/shipments`, `/api/returns`, `/api/movements` (filters); CSV `/api/export/stock.csv`, `/api/export/movements.csv`; `POST /api/reset-demo`.
 - Service modules own validation, invariants, transactions and audit rows; `server.py` only routes, parses JSON and maps exceptions to HTTP statuses (`400/404/409/500`). UI calls the same authoritative endpoints; disabling a button is never the enforcement.
 
 ## Policies, trade-offs and known limitations
@@ -64,3 +64,12 @@
 - CSV export downloads UTF-8 without BOM; Excel may need an import step for non-ASCII names. Names are fictional seed data.
 - SQLite single-writer limits write throughput under high concurrency; adequate for a small warehouse workstation. No multi-process clustering.
 - Omni candidate registration: `omni.candidate.json` and `omni.app.json` are provided at the repo root. The installed Omni profile has no registration for the `deekseek_4.1` project and discovery does not include `Documents`; nothing in Omni was modified. See `docs/OMNI.md` for the ready-to-register manifest and minimal owner steps.
+
+## WAREHOUSE-002 rescue changes
+
+- **Schema v2** (`app/schema_v2.sql`): update/delete triggers on receipts, shipments, returns, transfers and adjustments. Additive; applied to existing v1 databases at start. A v1 build refuses to open a v2 database.
+- **Reconciliation** compares `stock.reserved` and `allocations` with the append-only `allocation_events`, and every posted document with its stock movements.
+- **Local request guards:** loopback `Host` only, same-origin writes only, `Content-Type: application/json` required on POST/PUT.
+- **Input bounds:** integers are limited to 1,000,000,000; dates must be exactly `YYYY-MM-DD`.
+- **Order creation** accepts an optional `idempotency_key` (the UI always sends one).
+

@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import re
 from datetime import date, datetime
 
 from .db import utcnow
@@ -11,6 +12,10 @@ DOC_FORMATS = {
     "SO": "SO-%04d", "PO": "PO-%04d", "RCP": "RCP-%04d", "SHP": "SHP-%04d",
     "RET": "RET-%04d", "TRF": "TRF-%04d", "ADJ": "ADJ-%04d",
 }
+
+
+# Upper bound for any integer input; keeps SQLite 64-bit sums far from overflow.
+MAX_INT = 1_000_000_000
 
 
 def doc_number(kind, ident):
@@ -51,7 +56,9 @@ def int_field(value, field, *, minimum=None, maximum=None):
     if minimum is not None and value < minimum:
         raise ValidationError("Field '%s' must be at least %d." % (field, minimum),
                               code="OUT_OF_RANGE", details={"field": field, "minimum": minimum})
-    if maximum is not None and value > maximum:
+    if maximum is None:
+        maximum = MAX_INT
+    if value > maximum:
         raise ValidationError("Field '%s' must be at most %d." % (field, maximum),
                               code="OUT_OF_RANGE", details={"field": field, "maximum": maximum})
     return value
@@ -75,6 +82,8 @@ def date_field(data, key="due_date"):
     if not value:
         return None
     try:
+        if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+            raise ValueError(value)
         datetime.strptime(value, "%Y-%m-%d")
     except ValueError:
         raise ValidationError("Field '%s' must be a valid YYYY-MM-DD date." % key,

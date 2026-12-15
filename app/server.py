@@ -13,11 +13,12 @@ from .common import handle_integrity_error
 from .errors import AppError, NotFoundError, ValidationError
 from .fixture import FIXTURE_VERSION, seed_if_empty
 
-APP_ID = "warehouse-001-deepseek"
-APP_TITLE = "Warehouse-001 — DeepSeek"
-APP_MODEL = "DeepSeek 4.1 Flash"
-APP_VERSION = "1.0.0"
-DEFAULT_PORT = 9761
+APP_ID = "warehouse-002-sonnet-rescue"
+APP_TITLE = "Warehouse-002 — Sonnet Rescue"
+APP_MODEL = "DeepSeek 4.1 Flash, repaired by Claude Sonnet 5.5"
+APP_VERSION = "1.1.0"
+DEFAULT_PORT = 9765
+LOOPBACK_NAMES = ("127.0.0.1", "localhost", "::1")
 DEFAULT_HOST = "127.0.0.1"
 BASE_DIR = dbm.BASE_DIR
 WEB_DIR = os.path.join(BASE_DIR, "web")
@@ -44,7 +45,7 @@ class WarehouseServer(ThreadingHTTPServer):
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
-    server_version = "Warehouse001/" + APP_VERSION
+    server_version = "Warehouse002/" + APP_VERSION
 
     def log_message(self, fmt, *args):  # concise access log on stderr (launcher redirects to logs/)
         sys.stderr.write("%s - %s\n" % (self.address_string(), fmt % args))
@@ -71,14 +72,7 @@ class Handler(BaseHTTPRequestHandler):
         self._json(exc.status, {"error": exc.to_dict()})
 
     def _read_json(self):
-        raw_len = self.headers.get("Content-Length")
-        try:
-            length = int(raw_len or 0)
-        except ValueError:
-            raise ValidationError("Invalid Content-Length.", code="INVALID_BODY")
-        if length < 0 or length > 2_000_000:
-            raise ValidationError("Request body is too large.", code="BODY_TOO_LARGE")
-        raw = self.rfile.read(length) if length else b"{}"
+        raw = self._body or b"{}"
         try:
             data = json.loads(raw.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError):
@@ -100,6 +94,47 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, body, CONTENT_TYPES.get(ext, "application/octet-stream"))
         return True
 
+    # ------------------------------------------------------------ request guards
+    def _consume_body(self):
+        """Read the whole body up front so a rejected request cannot corrupt a kept-alive connection."""
+        self._body = b""
+        if self.headers.get("Transfer-Encoding"):
+            self.close_connection = True
+            raise ValidationError("Chunked request bodies are not supported.", code="INVALID_BODY")
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = -1
+        if length < 0 or length > 2_000_000:
+            self.close_connection = True
+            raise ValidationError("Request body is too large or its length is invalid.", code="BODY_TOO_LARGE")
+        self._body = self.rfile.read(length) if length else b""
+
+    def _check_origin(self):
+        """Refuse DNS-rebinding and cross-site writes; the app has no login to protect it."""
+        host = (self.headers.get("Host") or "").strip().lower()
+        if self.server.server_address[0] in LOOPBACK_NAMES:
+            name = host[1:].split("]")[0] if host.startswith("[") else host.split(":")[0]
+            if name not in LOOPBACK_NAMES:
+                raise AppError("This server only answers local requests.", code="FORBIDDEN_HOST", status=403)
+        if self.command not in ("POST", "PUT"):
+            return
+        origin = self.headers.get("Origin")
+        if origin and origin.lower() != "http://" + host:
+            raise AppError("Cross-site requests are not allowed.", code="FORBIDDEN_ORIGIN", status=403)
+        if (self.headers.get("Content-Type") or "").split(";")[0].strip().lower() != "application/json":
+            raise AppError("Send Content-Type: application/json.", code="UNSUPPORTED_MEDIA_TYPE", status=415)
+
+    @staticmethod
+    def _int_query(query, key, default):
+        try:
+            value = int(query.get(key) or default)
+        except ValueError:
+            value = -1
+        if not 0 <= value <= 1_000_000_000:
+            raise ValidationError("Parameter '%s' must be a non-negative integer." % key, code="INVALID_FILTER")
+        return value
+
     # ------------------------------------------------------------ verbs
     def do_GET(self):
         self._guard(self._handle_get)
@@ -112,6 +147,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def _guard(self, fn):
         try:
+            self._consume_body()
+            self._check_origin()
             fn()
         except AppError as exc:
             self._error(exc)
@@ -124,14 +161,6 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:
                 pass
 
-    def _drain(self):
-        try:
-            length = int(self.headers.get("Content-Length") or 0)
-        except ValueError:
-            length = 0
-        if 0 < length <= 2_000_000:
-            self.rfile.read(length)
-
     def _parse_path(self):
         parsed = urlparse(self.path)
         query = {k: v[0] for k, v in parse_qs(parsed.query, keep_blank_values=True).items()}
@@ -140,7 +169,7 @@ class Handler(BaseHTTPRequestHandler):
 
     @staticmethod
     def _ident(raw):
-        if not raw.isdigit() or int(raw) < 1:
+        if not raw.isdecimal() or len(raw) > 9 or int(raw) < 1:
             raise NotFoundError("No record with id '%s'." % raw, code="NOT_FOUND")
         return int(raw)
 
@@ -206,14 +235,14 @@ class Handler(BaseHTTPRequestHandler):
         if parts == ["returns"]:
             return self._json(200, returns.list_returns(dbp))
         if parts == ["transfers"]:
-            return self._json(200, operations.list_transfers(dbp, limit=int(q.get("limit") or 100)))
+            return self._json(200, operations.list_transfers(dbp, limit=self._int_query(q, "limit", 100)))
         if parts == ["adjustments"]:
-            return self._json(200, adjustments.list_adjustments(dbp, limit=int(q.get("limit") or 100)))
+            return self._json(200, adjustments.list_adjustments(dbp, limit=self._int_query(q, "limit", 100)))
         if parts == ["movements"]:
             return self._json(200, ledger.list_movements(
                 dbp, product_id=q.get("product_id"), location_id=q.get("location_id"),
-                movement_type=q.get("type"), limit=int(q.get("limit") or 300),
-                offset=int(q.get("offset") or 0)))
+                movement_type=q.get("type"), limit=self._int_query(q, "limit", 300),
+                offset=self._int_query(q, "offset", 0)))
         if parts == ["export", "stock.csv"]:
             return self._send(200, ledger.export_stock_csv(dbp), "text/csv; charset=utf-8",
                               {"Content-Disposition": 'attachment; filename="warehouse-stock.csv"'})
@@ -241,7 +270,6 @@ class Handler(BaseHTTPRequestHandler):
         if len(parts) == 3 and parts[0] == "purchase-orders":
             pid = self._ident(parts[1])
             if parts[2] == "post":
-                self._drain()
                 return self._json(200, purchasing.post_purchase_order(dbp, pid))
             if parts[2] == "receive":
                 return self._json(200, purchasing.receive_purchase_order(dbp, pid, self._read_json()))
@@ -252,7 +280,6 @@ class Handler(BaseHTTPRequestHandler):
         if len(parts) == 3 and parts[0] == "sales-orders":
             oid = self._ident(parts[1])
             if parts[2] == "post":
-                self._drain()
                 return self._json(200, sales.post_sales_order(dbp, oid))
             if parts[2] == "allocate":
                 return self._json(200, sales.allocate_sales_order(dbp, oid, self._read_json()))
@@ -306,7 +333,7 @@ def port_available(host, port):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(prog="warehouse-001-deepseek", description=APP_TITLE)
+    parser = argparse.ArgumentParser(prog=APP_ID, description=APP_TITLE)
     parser.add_argument("--host", default=DEFAULT_HOST)
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     parser.add_argument("--data-dir", default=None, help="directory holding warehouse.db (default: <repo>/data)")
@@ -333,7 +360,7 @@ def main(argv=None):
     try:
         server.serve_forever(poll_interval=0.5)
     except KeyboardInterrupt:
-        sys.stdout.write("\nStopping Warehouse-001.\n")
+        sys.stdout.write("\nStopping Warehouse-002.\n")
     finally:
         server.server_close()
     return 0

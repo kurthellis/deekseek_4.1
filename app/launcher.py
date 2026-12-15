@@ -1,4 +1,4 @@
-"""One-click Windows launcher: starts the server on 127.0.0.1:9761 and opens the UI.
+"""One-click Windows launcher: starts the server on 127.0.0.1:9765 and opens the UI.
 
 Independent of Omni. Reports a port conflict clearly and never touches another process.
 """
@@ -50,6 +50,18 @@ def _open_when_ready(host, port, expect_app):
     sys.stderr.write("Server did not become ready in time; open http://%s:%d/ manually.\n" % (host, port))
 
 
+def _already_running(host, port):
+    """True only if this same checkout's server holds the port."""
+    try:
+        import json
+        with urllib.request.urlopen("http://%s:%d/api/health" % (host, port), timeout=2) as resp:
+            info = json.loads(resp.read().decode("utf-8"))
+        return (info.get("app") == server.APP_ID
+                and info.get("root") == server.BASE_DIR.replace("\\", "/"))
+    except Exception:
+        return False
+
+
 def main(argv=None):
     args = list(sys.argv[1:] if argv is None else argv)
     port = server.DEFAULT_PORT
@@ -59,6 +71,10 @@ def main(argv=None):
     if "--host" in args:
         host = args[args.index("--host") + 1]
     free, detail = server.port_available(host, port)
+    if not free and _already_running(host, port):
+        sys.stdout.write("Already running; opening http://%s:%d/\n" % (host, port))
+        webbrowser.open("http://%s:%d/" % (host, port))
+        return 0
     if not free:
         sys.stderr.write(
             "PORT CONFLICT: %s:%d is already in use (%s).\n"

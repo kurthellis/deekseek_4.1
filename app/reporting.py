@@ -74,6 +74,34 @@ def dashboard_summary(db_path):
     }
 
 
+_ALLOCATION_LOG_SQL = """
+SELECT order_line_id, location_id, SUM(held) AS held, SUM(logged) AS logged FROM (
+  SELECT order_line_id, location_id, qty AS held, 0 AS logged FROM allocations
+  UNION ALL SELECT order_line_id, location_id, 0, qty_delta FROM allocation_events
+) GROUP BY order_line_id, location_id HAVING SUM(held) <> SUM(logged)
+"""
+
+# Every posted document must be matched, quantity for quantity, by stock movements.
+_DOCUMENT_SQL = """
+SELECT ref_type, ref_id, product_id, location_id, SUM(documented) AS documented, SUM(moved) AS moved FROM (
+  SELECT 'PURCHASE_RECEIPT' AS ref_type, rl.receipt_id AS ref_id, pol.product_id AS product_id,
+         rl.location_id AS location_id, rl.qty AS documented, 0 AS moved
+    FROM purchase_receipt_lines rl JOIN purchase_order_lines pol ON pol.id = rl.po_line_id
+  UNION ALL SELECT 'SHIPMENT', sl.shipment_id, sol.product_id, sl.location_id, -sl.qty, 0
+    FROM shipment_lines sl JOIN sales_order_lines sol ON sol.id = sl.order_line_id
+  UNION ALL SELECT 'RETURN', r.id, sol.product_id, r.location_id, rl.qty, 0
+    FROM return_lines rl JOIN returns r ON r.id = rl.return_id
+    JOIN shipment_lines sl ON sl.id = rl.shipment_line_id
+    JOIN sales_order_lines sol ON sol.id = sl.order_line_id
+  UNION ALL SELECT 'STOCK_TRANSFER', id, product_id, from_location_id, -qty, 0 FROM stock_transfers
+  UNION ALL SELECT 'STOCK_TRANSFER', id, product_id, to_location_id, qty, 0 FROM stock_transfers
+  UNION ALL SELECT 'STOCK_ADJUSTMENT', id, product_id, location_id, qty_delta, 0 FROM stock_adjustments
+  UNION ALL SELECT ref_type, ref_id, product_id, location_id, 0, qty_delta
+    FROM stock_movements WHERE ref_type <> 'OPENING'
+) GROUP BY ref_type, ref_id, product_id, location_id HAVING SUM(documented) <> SUM(moved)
+"""
+
+
 def reconcile(db_path):
     """Compare projection tables with authoritative ledgers without repairing anything."""
     issues = []
@@ -84,7 +112,7 @@ def reconcile(db_path):
             " s.on_hand, s.reserved,"
             " COALESCE((SELECT SUM(m.qty_delta) FROM stock_movements m"
             "   WHERE m.product_id = s.product_id AND m.location_id = s.location_id), 0) AS ledger_on_hand,"
-            " COALESCE((SELECT SUM(a.qty) FROM allocations a"
+            " COALESCE((SELECT SUM(a.qty_delta) FROM allocation_events a"
             "   JOIN sales_order_lines sol ON sol.id = a.order_line_id"
             "   WHERE sol.product_id = s.product_id AND a.location_id = s.location_id), 0) AS ledger_reserved"
             " FROM stock s JOIN products p ON p.id = s.product_id JOIN locations l ON l.id = s.location_id"
@@ -106,7 +134,7 @@ def reconcile(db_path):
             if item["reserved_diff"] != 0:
                 issues.append({"code": "RESERVED_MISMATCH", "sku": item["sku"],
                                "location": item["location_code"],
-                               "message": "Stock reserved %d differs from active allocations %d."
+                               "message": "Stock reserved %d differs from the allocation event log %d."
                                           % (item["reserved"], item["ledger_reserved"]),
                                "expected": item["ledger_reserved"], "observed": item["reserved"]})
             if item["on_hand"] < 0 or item["reserved"] < 0 or item["reserved"] > item["on_hand"]:
@@ -166,11 +194,21 @@ def reconcile(db_path):
             issues.append({"code": "OVER_RETURNED",
                            "message": "Shipment line %s: returned %s exceeds shipped %s."
                                       % (r["id"], r["returned"], r["qty"])})
+        for r in conn.execute(_ALLOCATION_LOG_SQL).fetchall():
+            issues.append({"code": "ALLOCATION_LOG_MISMATCH",
+                           "message": "Order line %s bin %s: reservation %d differs from event log %d."
+                                      % (r["order_line_id"], r["location_id"], r["held"], r["logged"])})
+        for r in conn.execute(_DOCUMENT_SQL).fetchall():
+            issues.append({"code": "DOCUMENT_MOVEMENT_MISMATCH",
+                           "message": "%s %s (product %s, bin %s): documents say %+d, stock ledger says %+d."
+                                      % (r["ref_type"], r["ref_id"], r["product_id"], r["location_id"],
+                                         r["documented"], r["moved"])})
         totals_row = conn.execute(
             "SELECT COALESCE(SUM(on_hand), 0) AS on_hand, COALESCE(SUM(reserved), 0) AS reserved"
             " FROM stock").fetchone()
         ledger_on_hand = conn.execute("SELECT COALESCE(SUM(qty_delta), 0) AS v FROM stock_movements").fetchone()["v"]
-        ledger_reserved = conn.execute("SELECT COALESCE(SUM(qty), 0) AS v FROM allocations").fetchone()["v"]
+        ledger_reserved = conn.execute(
+            "SELECT COALESCE(SUM(qty_delta), 0) AS v FROM allocation_events").fetchone()["v"]
         totals = {"on_hand": totals_row["on_hand"], "reserved": totals_row["reserved"],
                   "available": totals_row["on_hand"] - totals_row["reserved"],
                   "ledger_on_hand": ledger_on_hand, "ledger_reserved": ledger_reserved}

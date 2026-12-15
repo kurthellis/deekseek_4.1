@@ -1,14 +1,14 @@
 {
   "schema": "omni.local-app/1",
-  "id": "warehouse-001-deepseek",
+  "id": "warehouse-002-sonnet-rescue",
   "project": "deekseek-4.1",
-  "title": "Warehouse-001 — DeepSeek",
-  "edition": "WAREHOUSE-001 independent candidate (DeepSeek)",
-  "summary": "Small warehouse inventory and order manager: receive POs partially, reserve stock per bin, ship partially across transactions, cancel unshipped balances, return against original shipments, transfer available stock, adjust with reasons, reconcile against an append-only ledger and export CSV. Local stdlib Python + SQLite + static UI on port 9761.",
-  "author": "DeepSeek 4.1 Flash",
+  "title": "Warehouse-002 — Sonnet Rescue",
+  "edition": "WAREHOUSE-002 rescue candidate (Claude Sonnet 5.5)",
+  "summary": "Small warehouse inventory and order manager: receive POs partially, reserve stock per bin, ship partially across transactions, cancel unshipped balances, return against original shipments, transfer available stock, adjust with reasons, reconcile against an append-only ledger and export CSV. Local stdlib Python + SQLite + static UI on port 9765.",
+  "author": "Claude Sonnet 5.5 (repair of DeepSeek 4.1 Flash)",
   "kind": "candidate-application",
   "created": "2026-12-14",
-  "report": "REPORT.md",
+  "report": "RESCUE_REPORT.md",
   "runtime": {
     "tool": "python",
     "version": ">=3.10"
@@ -28,12 +28,12 @@
   },
   "ready": {
     "ports": [
-      9761,
-      9761
+      9765,
+      9765
     ],
     "identity_path": "/api/health",
     "expect": {
-      "app": "warehouse-001-deepseek",
+      "app": "warehouse-002-sonnet-rescue",
       "root": "{checkout_posix}"
     },
     "names_folder": true,

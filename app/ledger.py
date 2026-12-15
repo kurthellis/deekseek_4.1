@@ -14,6 +14,13 @@ _MOVEMENT_SELECT = (
     " JOIN locations l ON l.id = m.location_id")
 
 
+def _as_int(value, field):
+    try:
+        return int(value)
+    except ValueError:
+        raise ValidationError("Filter '%s' must be an integer." % field, code="INVALID_FILTER")
+
+
 def _in_clause(values):
     return ",".join("?" for _ in values)
 
@@ -69,10 +76,10 @@ def list_movements(db_path, product_id=None, location_id=None, movement_type=Non
     where, params = [], []
     if product_id not in (None, ""):
         where.append("m.product_id = ?")
-        params.append(int_field(int(product_id), "product_id", minimum=1))
+        params.append(int_field(_as_int(product_id, "product_id"), "product_id", minimum=1))
     if location_id not in (None, ""):
         where.append("m.location_id = ?")
-        params.append(int_field(int(location_id), "location_id", minimum=1))
+        params.append(int_field(_as_int(location_id, "location_id"), "location_id", minimum=1))
     if movement_type:
         mt = str(movement_type).strip().upper()
         if mt not in ("OPENING", "RECEIPT", "SHIPMENT", "TRANSFER_OUT", "TRANSFER_IN", "RETURN", "ADJUSTMENT"):
@@ -97,12 +104,19 @@ def _stock_rows(db_path):
     return [dict(r) for r in rows]
 
 
+def _csv_safe(value):
+    """Stop spreadsheet programs evaluating user-entered text as a formula."""
+    if isinstance(value, str) and value[:1] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + value
+    return value
+
+
 def _csv_text(header, rows):
     buf = io.StringIO()
     writer = csv.writer(buf, lineterminator="\r\n")
     writer.writerow(header)
     for row in rows:
-        writer.writerow(row)
+        writer.writerow([_csv_safe(v) for v in row])
     return buf.getvalue()
 
 
