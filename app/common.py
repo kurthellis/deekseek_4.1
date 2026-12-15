@@ -75,11 +75,12 @@ def date_field(data, key="due_date"):
     if not value:
         return None
     try:
-        datetime.strptime(value, "%Y-%m-%d")
+        parsed = datetime.strptime(value, "%Y-%m-%d").date()
     except ValueError:
         raise ValidationError("Field '%s' must be a valid YYYY-MM-DD date." % key,
                               code="INVALID_DATE", details={"field": key})
-    return value
+    # Normalize to zero-padded ISO-8601 so lexicographic "overdue" comparisons are valid.
+    return parsed.isoformat()
 
 
 def require_row(conn, table, ident, label):

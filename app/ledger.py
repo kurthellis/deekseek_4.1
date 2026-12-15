@@ -62,17 +62,30 @@ def _annotate(conn, rows):
     return rows
 
 
+def _optional_id(value, field):
+    if value in (None, ""):
+        return None
+    try:
+        ident = int(value)
+    except (TypeError, ValueError):
+        raise ValidationError("Field '%s' must be an integer." % field, code="INVALID_FILTER",
+                              details={"field": field})
+    return int_field(ident, field, minimum=1)
+
+
 def list_movements(db_path, product_id=None, location_id=None, movement_type=None,
                    limit=300, offset=0):
     limit = max(1, min(int(limit), 100000))
     offset = max(0, int(offset))
     where, params = [], []
-    if product_id not in (None, ""):
+    pid = _optional_id(product_id, "product_id")
+    if pid is not None:
         where.append("m.product_id = ?")
-        params.append(int_field(int(product_id), "product_id", minimum=1))
-    if location_id not in (None, ""):
+        params.append(pid)
+    lid = _optional_id(location_id, "location_id")
+    if lid is not None:
         where.append("m.location_id = ?")
-        params.append(int_field(int(location_id), "location_id", minimum=1))
+        params.append(lid)
     if movement_type:
         mt = str(movement_type).strip().upper()
         if mt not in ("OPENING", "RECEIPT", "SHIPMENT", "TRANSFER_OUT", "TRANSFER_IN", "RETURN", "ADJUSTMENT"):

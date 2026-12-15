@@ -1,10 +1,10 @@
-# Warehouse-001 — DeepSeek · Architecture Note
+# Warehouse-003 — DeepSeek Max · Architecture Note
 
 ## Stack and shape (why)
 
 - **Python 3.10+ standard library only** (`sqlite3`, `http.server.ThreadingHTTPServer`, `threading`, `json`, `csv`, `unittest`). Zero pip dependencies means no install friction, no lockfile drift and easy inspection. Verified with CPython 3.12.10 on Windows.
 - **SQLite** in WAL mode is the system of record (`data/warehouse.db`). One connection per HTTP request, explicit transactions, `PRAGMA foreign_keys=ON`, `synchronous=FULL`.
-- **Static single-page UI** (`web/index.html`, `web/styles.css`, `web/app.js`, no build step, no external assets) talks to a JSON API on `127.0.0.1:9761`.
+- **Static single-page UI** (`web/index.html`, `web/styles.css`, `web/app.js`, no build step, no external assets) talks to a JSON API on `127.0.0.1:9766`. Identity: `warehouse-003-deepseek-max`.
 - Modules separate concerns: `app/db.py` connections/migrations; `app/common.py` validation/idempotency/ledger helpers; `app/catalog.py` master data; `app/purchasing.py`; `app/sales.py`; `app/returns.py`; `app/operations.py` transfers; `app/adjustments.py`; `app/ledger.py` read models/CSV; `app/reporting.py` reconciliation/dashboard/reset; `app/fixture.py` deterministic seed; `app/server.py` HTTP boundary; `app/launcher.py` one-click launch.
 
 ## Domain model and sources of truth
@@ -45,14 +45,14 @@
 
 ## Persistence, migrations, reset
 
-- `init_db()` applies `app/schema.sql` version 1 inside a transaction and records it in `schema_migrations`. Startup is idempotent; a newer database version is refused rather than opened blindly.
+- `init_db()` applies `app/schema.sql` (version 2) inside a transaction and records migrations in `schema_migrations`; existing version-1 databases are migrated forward by `app/migrate_v2.sql` (adds the posted-document immutability triggers, rewrites no data). Startup is idempotent; a newer database version is refused rather than opened blindly.
 - State survives restart because everything is in SQLite (no in-memory business state); the HTTP server creates a fresh connection per request.
 - **Demo reset is separate from live work:** `POST /api/reset-demo` requires the exact body phrase `RESET DEMO` (and CLI `python -m app.seed --reset --confirm "RESET DEMO"`). It first writes a timestamped SQLite online backup to `data/backups/`, then clears all tables and re-seeds the fixture in a single transaction. Audit-table immutability triggers allow deletes only while the transaction-local `settings.allow_demo_reset` flag is set, so normal application paths cannot erase history.
 - Fixture (`app/fixture.py`): bins A-01/B-01/C-01; W-100 60@A-01 + 40@B-01; G-200 20@A-01; extra SKUs H-400 (24@A-01, 12@B-01), P-300 (4@A-01, reorder 8 → low), L-500 (5@B-01, reorder 15 → low); 2 suppliers; 2 customers; opening balances as `OPENING` movements; one open PO for 40 P-300 (independent demo record). No reservations initially. The benchmark scenario is reproducible via UI or tests.
 
 ## API and module boundaries
 
-- JSON API under `/api/*` (all errors `{"error":{"code","message","details?"}}`): health `GET /api/health` (`app: warehouse-001-deepseek`, model, root, port, schema/fixture versions); `GET /api/master`, `/api/summary`, `/api/reconcile`; CRUD for products/locations/suppliers/customers; purchase orders (`POST /api/purchase-orders`, `PUT /{id}`, `POST /{id}/post|receive|cancel`); sales orders (`POST`, `PUT /{id}`, `POST /{id}/post|allocate|ship|cancel`); `POST /api/returns`; `POST /api/transfers`; `POST /api/adjustments`; reads `/api/shipments`, `/api/returns`, `/api/movements` (filters); CSV `/api/export/stock.csv`, `/api/export/movements.csv`; `POST /api/reset-demo`.
+- JSON API under `/api/*` (all errors `{"error":{"code","message","details?"}}`): health `GET /api/health` (`app: warehouse-003-deepseek-max`, model, root, port, schema/fixture versions); `GET /api/master`, `/api/summary`, `/api/reconcile`; CRUD for products/locations/suppliers/customers; purchase orders (`POST /api/purchase-orders`, `PUT /{id}`, `POST /{id}/post|receive|cancel`); sales orders (`POST`, `PUT /{id}`, `POST /{id}/post|allocate|ship|cancel`); `POST /api/returns`; `POST /api/transfers`; `POST /api/adjustments`; reads `/api/shipments`, `/api/returns`, `/api/movements` (filters); CSV `/api/export/stock.csv`, `/api/export/movements.csv`; `POST /api/reset-demo`.
 - Service modules own validation, invariants, transactions and audit rows; `server.py` only routes, parses JSON and maps exceptions to HTTP statuses (`400/404/409/500`). UI calls the same authoritative endpoints; disabling a button is never the enforcement.
 
 ## Policies, trade-offs and known limitations
@@ -60,7 +60,7 @@
 - Low stock = total on-hand ≤ reorder point (reorder point > 0); stockout = total on-hand 0. Overdue SO = OPEN with due date before today and remaining demand > 0; overdue PO = OPEN/PARTIALLY_RECEIVED with expected date before today and outstanding > 0. Dates are date-only local dates; timestamps are UTC ISO strings.
 - Reservation order is deterministic: order line order, then bin code ascending. No bin ranking/picking strategy beyond that, no lot/serial tracking, no multiple UoM conversion, no pricing/invoicing/tax.
 - Returns support only acceptable/restock disposition at a header-level bin; no scrap/quarantine disposition or per-line bin. No order-line-level cancellation (order-level unshipped balance only). No PO receiving without a PO.
-- No authentication — designed for single-user local loopback use (`127.0.0.1:9761`), bound to loopback only.
+- No authentication — designed for single-user local loopback use (`127.0.0.1:9766`), bound to loopback only.
 - CSV export downloads UTF-8 without BOM; Excel may need an import step for non-ASCII names. Names are fictional seed data.
 - SQLite single-writer limits write throughput under high concurrency; adequate for a small warehouse workstation. No multi-process clustering.
 - Omni candidate registration: `omni.candidate.json` and `omni.app.json` are provided at the repo root. The installed Omni profile has no registration for the `deekseek_4.1` project and discovery does not include `Documents`; nothing in Omni was modified. See `docs/OMNI.md` for the ready-to-register manifest and minimal owner steps.

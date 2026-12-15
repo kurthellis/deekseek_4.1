@@ -9,16 +9,17 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
 from . import adjustments, catalog, db as dbm, ledger, operations, purchasing, reporting, returns, sales
-from .common import handle_integrity_error
+from .common import handle_integrity_error, int_field
 from .errors import AppError, NotFoundError, ValidationError
 from .fixture import FIXTURE_VERSION, seed_if_empty
 
-APP_ID = "warehouse-001-deepseek"
-APP_TITLE = "Warehouse-001 — DeepSeek"
-APP_MODEL = "DeepSeek 4.1 Flash"
-APP_VERSION = "1.0.0"
-DEFAULT_PORT = 9761
+APP_ID = "warehouse-003-deepseek-max"
+APP_TITLE = "Warehouse-003 — DeepSeek Max"
+APP_MODEL = "DeepSeek V4.1 Flash"
+APP_VERSION = "1.1.0"
+DEFAULT_PORT = 9766
 DEFAULT_HOST = "127.0.0.1"
+RESERVED_PORT = 9766
 BASE_DIR = dbm.BASE_DIR
 WEB_DIR = os.path.join(BASE_DIR, "web")
 DEFAULT_DATA_DIR = os.path.join(BASE_DIR, "data")
@@ -33,6 +34,19 @@ def default_db_path(data_dir=None):
     return os.path.join(data_dir or DEFAULT_DATA_DIR, "warehouse.db")
 
 
+def query_int(query, key, default=None, minimum=None, maximum=None):
+    """Parse a numeric query parameter, mapping malformed values to a 400 INVALID_FILTER."""
+    raw = query.get(key)
+    if raw is None or raw == "":
+        return default
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        raise ValidationError("Query parameter '%s' must be an integer." % key,
+                              code="INVALID_FILTER", details={"field": key})
+    return int_field(value, key, minimum=minimum, maximum=maximum)
+
+
 class WarehouseServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = False  # surface port conflicts instead of silently sharing a port
@@ -44,7 +58,7 @@ class WarehouseServer(ThreadingHTTPServer):
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
-    server_version = "Warehouse001/" + APP_VERSION
+    server_version = "Warehouse003/" + APP_VERSION
 
     def log_message(self, fmt, *args):  # concise access log on stderr (launcher redirects to logs/)
         sys.stderr.write("%s - %s\n" % (self.address_string(), fmt % args))
@@ -77,8 +91,10 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             raise ValidationError("Invalid Content-Length.", code="INVALID_BODY")
         if length < 0 or length > 2_000_000:
+            self.close_connection = True
             raise ValidationError("Request body is too large.", code="BODY_TOO_LARGE")
         raw = self.rfile.read(length) if length else b"{}"
+        self._body_consumed = True
         try:
             data = json.loads(raw.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError):
@@ -111,11 +127,14 @@ class Handler(BaseHTTPRequestHandler):
         self._guard(self._handle_put)
 
     def _guard(self, fn):
+        self._body_consumed = False
         try:
             fn()
         except AppError as exc:
+            self._drain()
             self._error(exc)
         except Exception as exc:  # unexpected: log trace locally, return generic error
+            self._drain()
             sys.stderr.write("Unhandled error for %s %s:\n" % (self.command, self.path))
             traceback.print_exc(file=sys.stderr)
             try:
@@ -123,13 +142,23 @@ class Handler(BaseHTTPRequestHandler):
                                            "message": "Unexpected server error. See the server log."}})
             except Exception:
                 pass
+        else:
+            # Keep-alive safety: routes that reject/ignore a body must not leave bytes in the stream.
+            self._drain()
 
     def _drain(self):
+        if getattr(self, "_body_consumed", False):
+            return
+        self._body_consumed = True
         try:
             length = int(self.headers.get("Content-Length") or 0)
         except ValueError:
-            length = 0
-        if 0 < length <= 2_000_000:
+            self.close_connection = True
+            return
+        if length > 2_000_000:
+            self.close_connection = True
+            return
+        if length > 0:
             self.rfile.read(length)
 
     def _parse_path(self):
@@ -198,22 +227,26 @@ class Handler(BaseHTTPRequestHandler):
         if len(parts) == 2 and parts[0] == "sales-orders":
             return self._json(200, sales.get_sales_order(dbp, self._ident(parts[1])))
         if parts == ["shipments"]:
-            oid = q.get("order_id")
             return self._json(200, returns.list_shipments(
-                dbp, order_id=self._ident(oid) if oid else None, returnable_only=q.get("returnable") == "1"))
+                dbp, order_id=query_int(q, "order_id", minimum=1),
+                returnable_only=q.get("returnable") == "1"))
         if len(parts) == 2 and parts[0] == "shipments":
             return self._json(200, returns.get_shipment(dbp, self._ident(parts[1])))
         if parts == ["returns"]:
             return self._json(200, returns.list_returns(dbp))
         if parts == ["transfers"]:
-            return self._json(200, operations.list_transfers(dbp, limit=int(q.get("limit") or 100)))
+            return self._json(200, operations.list_transfers(
+                dbp, limit=query_int(q, "limit", default=100, minimum=1, maximum=1000)))
         if parts == ["adjustments"]:
-            return self._json(200, adjustments.list_adjustments(dbp, limit=int(q.get("limit") or 100)))
+            return self._json(200, adjustments.list_adjustments(
+                dbp, limit=query_int(q, "limit", default=100, minimum=1, maximum=1000)))
         if parts == ["movements"]:
             return self._json(200, ledger.list_movements(
-                dbp, product_id=q.get("product_id"), location_id=q.get("location_id"),
-                movement_type=q.get("type"), limit=int(q.get("limit") or 300),
-                offset=int(q.get("offset") or 0)))
+                dbp, product_id=query_int(q, "product_id", minimum=1),
+                location_id=query_int(q, "location_id", minimum=1),
+                movement_type=q.get("type"),
+                limit=query_int(q, "limit", default=300, minimum=1, maximum=100000),
+                offset=query_int(q, "offset", default=0, minimum=0)))
         if parts == ["export", "stock.csv"]:
             return self._send(200, ledger.export_stock_csv(dbp), "text/csv; charset=utf-8",
                               {"Content-Disposition": 'attachment; filename="warehouse-stock.csv"'})
@@ -306,7 +339,7 @@ def port_available(host, port):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(prog="warehouse-001-deepseek", description=APP_TITLE)
+    parser = argparse.ArgumentParser(prog="warehouse-003-deepseek-max", description=APP_TITLE)
     parser.add_argument("--host", default=DEFAULT_HOST)
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     parser.add_argument("--data-dir", default=None, help="directory holding warehouse.db (default: <repo>/data)")
@@ -333,7 +366,7 @@ def main(argv=None):
     try:
         server.serve_forever(poll_interval=0.5)
     except KeyboardInterrupt:
-        sys.stdout.write("\nStopping Warehouse-001.\n")
+        sys.stdout.write("\nStopping Warehouse-003.\n")
     finally:
         server.server_close()
     return 0

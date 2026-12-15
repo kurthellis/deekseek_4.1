@@ -78,7 +78,7 @@ def reconcile(db_path):
     """Compare projection tables with authoritative ledgers without repairing anything."""
     issues = []
     checks = []
-    with dbm.read_conn(db_path) as conn:
+    with dbm.read_tx(db_path) as conn:
         rows = conn.execute(
             "SELECT s.product_id, p.sku, p.name AS product_name, s.location_id, l.code AS location_code,"
             " s.on_hand, s.reserved,"
@@ -158,6 +158,111 @@ def reconcile(db_path):
                                           % (label, r["qty_received"], r["received_ledger"])})
             if r["qty_received"] > r["qty_ordered"]:
                 issues.append({"code": "PO_OVER_RECEIVED", "message": "%s: received exceeds ordered." % label})
+
+        # Document-to-ledger evidence: posted documents must agree with the movements they cite.
+        for r in conn.execute(
+                "SELECT r.id, printf('RCP-%04d', r.id) AS receipt_no,"
+                " COALESCE((SELECT SUM(rl.qty) FROM purchase_receipt_lines rl"
+                "   WHERE rl.receipt_id = r.id), 0) AS document_qty,"
+                " COALESCE((SELECT SUM(m.qty_delta) FROM stock_movements m"
+                "   WHERE m.movement_type = 'RECEIPT' AND m.ref_type = 'PURCHASE_RECEIPT'"
+                "     AND m.ref_id = r.id), 0) AS ledger_qty"
+                " FROM purchase_receipts r ORDER BY r.id").fetchall():
+            if r["document_qty"] != r["ledger_qty"]:
+                issues.append({"code": "RECEIPT_LEDGER_MISMATCH",
+                               "message": "Receipt %s: document quantities %d != RECEIPT movements %d."
+                                          % (r["receipt_no"], r["document_qty"], r["ledger_qty"])})
+        for r in conn.execute(
+                "SELECT sh.id, printf('SHP-%04d', sh.id) AS shipment_no,"
+                " COALESCE((SELECT SUM(sl.qty) FROM shipment_lines sl"
+                "   WHERE sl.shipment_id = sh.id), 0) AS document_qty,"
+                " COALESCE((SELECT SUM(-m.qty_delta) FROM stock_movements m"
+                "   WHERE m.movement_type = 'SHIPMENT' AND m.ref_type = 'SHIPMENT'"
+                "     AND m.ref_id = sh.id), 0) AS ledger_qty"
+                " FROM shipments sh ORDER BY sh.id").fetchall():
+            if r["document_qty"] != r["ledger_qty"]:
+                issues.append({"code": "SHIPMENT_LEDGER_MISMATCH",
+                               "message": "Shipment %s: document quantities %d != SHIPMENT movements %d."
+                                          % (r["shipment_no"], r["document_qty"], r["ledger_qty"])})
+        for r in conn.execute(
+                "SELECT r.id, printf('RET-%04d', r.id) AS return_no,"
+                " COALESCE((SELECT SUM(rl.qty) FROM return_lines rl"
+                "   WHERE rl.return_id = r.id), 0) AS document_qty,"
+                " COALESCE((SELECT SUM(m.qty_delta) FROM stock_movements m"
+                "   WHERE m.movement_type = 'RETURN' AND m.ref_type = 'RETURN'"
+                "     AND m.ref_id = r.id), 0) AS ledger_qty"
+                " FROM returns r ORDER BY r.id").fetchall():
+            if r["document_qty"] != r["ledger_qty"]:
+                issues.append({"code": "RETURN_LEDGER_MISMATCH",
+                               "message": "Return %s: document quantities %d != RETURN movements %d."
+                                          % (r["return_no"], r["document_qty"], r["ledger_qty"])})
+        for r in conn.execute(
+                "SELECT t.id, printf('TRF-%04d', t.id) AS transfer_no, t.qty,"
+                " COALESCE((SELECT SUM(-m.qty_delta) FROM stock_movements m"
+                "   WHERE m.movement_type = 'TRANSFER_OUT' AND m.ref_type = 'STOCK_TRANSFER'"
+                "     AND m.ref_id = t.id), 0) AS out_qty,"
+                " COALESCE((SELECT SUM(m.qty_delta) FROM stock_movements m"
+                "   WHERE m.movement_type = 'TRANSFER_IN' AND m.ref_type = 'STOCK_TRANSFER'"
+                "     AND m.ref_id = t.id), 0) AS in_qty"
+                " FROM stock_transfers t ORDER BY t.id").fetchall():
+            if r["out_qty"] != r["qty"] or r["in_qty"] != r["qty"]:
+                issues.append({"code": "TRANSFER_LEDGER_MISMATCH",
+                               "message": "Transfer %s: qty %d != TRANSFER_OUT %d / TRANSFER_IN %d."
+                                          % (r["transfer_no"], r["qty"], r["out_qty"], r["in_qty"])})
+        for r in conn.execute(
+                "SELECT a.id, printf('ADJ-%04d', a.id) AS adjustment_no, a.qty_delta,"
+                " COALESCE((SELECT SUM(m.qty_delta) FROM stock_movements m"
+                "   WHERE m.movement_type = 'ADJUSTMENT' AND m.ref_type = 'STOCK_ADJUSTMENT'"
+                "     AND m.ref_id = a.id), 0) AS ledger_delta"
+                " FROM stock_adjustments a ORDER BY a.id").fetchall():
+            if r["qty_delta"] != r["ledger_delta"]:
+                issues.append({"code": "ADJUSTMENT_LEDGER_MISMATCH",
+                               "message": "Adjustment %s: qty_delta %d != ADJUSTMENT movements %d."
+                                          % (r["adjustment_no"], r["qty_delta"], r["ledger_delta"])})
+        for r in conn.execute(
+                "SELECT m.id, m.movement_type, m.ref_type, m.ref_id FROM stock_movements m"
+                " WHERE (m.ref_type = 'PURCHASE_RECEIPT' AND NOT EXISTS"
+                "          (SELECT 1 FROM purchase_receipts x WHERE x.id = m.ref_id))"
+                "    OR (m.ref_type = 'SHIPMENT' AND NOT EXISTS"
+                "          (SELECT 1 FROM shipments x WHERE x.id = m.ref_id))"
+                "    OR (m.ref_type = 'RETURN' AND NOT EXISTS"
+                "          (SELECT 1 FROM returns x WHERE x.id = m.ref_id))"
+                "    OR (m.ref_type = 'STOCK_TRANSFER' AND NOT EXISTS"
+                "          (SELECT 1 FROM stock_transfers x WHERE x.id = m.ref_id))"
+                "    OR (m.ref_type = 'STOCK_ADJUSTMENT' AND NOT EXISTS"
+                "          (SELECT 1 FROM stock_adjustments x WHERE x.id = m.ref_id))"
+                " ORDER BY m.id LIMIT 50").fetchall():
+            issues.append({"code": "ORPHAN_MOVEMENT_REFERENCE",
+                           "message": "Movement %s (%s) references missing %s %s."
+                                      % (r["id"], r["movement_type"], r["ref_type"], r["ref_id"])})
+
+        # Reservation projection must agree with the append-only allocation event ledger.
+        alloc_rows = conn.execute(
+            "SELECT a.order_line_id, printf('SO-%04d', so.id) AS order_number, sol.line_no, p.sku,"
+            " l.code AS location_code, a.qty,"
+            " COALESCE((SELECT SUM(ae.qty_delta) FROM allocation_events ae"
+            "   WHERE ae.order_line_id = a.order_line_id AND ae.location_id = a.location_id), 0)"
+            "   AS ledger_qty"
+            " FROM allocations a JOIN sales_order_lines sol ON sol.id = a.order_line_id"
+            " JOIN sales_orders so ON so.id = sol.order_id JOIN products p ON p.id = sol.product_id"
+            " JOIN locations l ON l.id = a.location_id"
+            " ORDER BY so.id, sol.line_no, l.code COLLATE NOCASE").fetchall()
+        for r in alloc_rows:
+            if r["qty"] != r["ledger_qty"]:
+                issues.append({"code": "ALLOCATION_LEDGER_MISMATCH",
+                               "message": "%s line %d (%s) @ %s: allocation balance %d != allocation events %d."
+                                          % (r["order_number"], r["line_no"], r["sku"],
+                                             r["location_code"], r["qty"], r["ledger_qty"])})
+        for r in conn.execute(
+                "SELECT ae.order_line_id, ae.location_id, SUM(ae.qty_delta) AS delta"
+                " FROM allocation_events ae LEFT JOIN allocations a"
+                "   ON a.order_line_id = ae.order_line_id AND a.location_id = ae.location_id"
+                " WHERE a.id IS NULL GROUP BY ae.order_line_id, ae.location_id"
+                " HAVING SUM(ae.qty_delta) <> 0").fetchall():
+            issues.append({"code": "ORPHAN_ALLOCATION_EVENTS",
+                           "message": "Allocation events for line %s at location %s sum to %s without an allocation row."
+                                      % (r["order_line_id"], r["location_id"], r["delta"])})
+
         over_returns = conn.execute(
             "SELECT sl.id, SUM(rl.qty) AS returned, sl.qty FROM return_lines rl"
             " JOIN shipment_lines sl ON sl.id = rl.shipment_line_id"

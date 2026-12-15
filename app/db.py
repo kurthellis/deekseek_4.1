@@ -6,9 +6,14 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SCHEMA_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "schema.sql")
-SCHEMA_VERSION = 1
+APP_DIR = os.path.dirname(os.path.abspath(__file__))
+SCHEMA_PATH = os.path.join(APP_DIR, "schema.sql")
+SCHEMA_VERSION = 2
 BUSY_TIMEOUT_MS = 15000
+MIGRATIONS = {
+    2: ("002_immutable_posted_documents", "migrate_v2.sql"),
+}
+INITIAL_MIGRATION = (1, "001_initial_warehouse_schema")
 
 
 def utcnow():
@@ -30,25 +35,44 @@ def connect(db_path):
     return conn
 
 
-def _apply_schema(conn):
-    with open(SCHEMA_PATH, "r", encoding="utf-8") as fh:
-        script = fh.read()
-    conn.executescript("BEGIN IMMEDIATE;\n" + script + "\nCOMMIT;")
-    # executescript leaves autocommit mode; record the migration explicitly.
+def _record_migrations(conn, entries):
     conn.execute("BEGIN IMMEDIATE")
     try:
-        conn.execute(
-            "INSERT INTO schema_migrations(version, name, applied_at) VALUES (?, ?, ?)",
-            (SCHEMA_VERSION, "001_initial_warehouse_schema", utcnow()),
-        )
+        for version, name in entries:
+            conn.execute(
+                "INSERT INTO schema_migrations(version, name, applied_at) VALUES (?, ?, ?)",
+                (version, name, utcnow()),
+            )
         conn.execute("COMMIT")
     except Exception:
         conn.execute("ROLLBACK")
         raise
 
 
+def _apply_schema(conn):
+    with open(SCHEMA_PATH, "r", encoding="utf-8") as fh:
+        script = fh.read()
+    conn.executescript("BEGIN IMMEDIATE;\n" + script + "\nCOMMIT;")
+    # executescript leaves autocommit mode; record all migrations included in schema.sql.
+    entries = [INITIAL_MIGRATION] + [
+        (version, name) for version, (name, _path) in sorted(MIGRATIONS.items())]
+    _record_migrations(conn, entries)
+
+
+def _apply_migrations(conn, current_version):
+    """Apply forward-only SQL migrations to an existing database."""
+    for version in sorted(MIGRATIONS):
+        if version <= current_version:
+            continue
+        name, filename = MIGRATIONS[version]
+        with open(os.path.join(APP_DIR, filename), "r", encoding="utf-8") as fh:
+            script = fh.read()
+        conn.executescript("BEGIN IMMEDIATE;\n" + script + "\nCOMMIT;")
+        _record_migrations(conn, [(version, name)])
+
+
 def init_db(db_path):
-    """Create the database file and v1 schema if needed. Idempotent."""
+    """Create the database file and latest schema, or migrate older databases. Idempotent."""
     directory = os.path.dirname(os.path.abspath(db_path))
     os.makedirs(directory, exist_ok=True)
     conn = connect(db_path)
@@ -58,19 +82,20 @@ def init_db(db_path):
         row = conn.execute(
             "SELECT name FROM sqlite_master WHERE type='table' AND name='schema_migrations'"
         ).fetchone()
-        if row is None:
-            _apply_schema(conn)
-        else:
+        have = None
+        if row is not None:
             have = conn.execute(
                 "SELECT version FROM schema_migrations ORDER BY version DESC LIMIT 1"
             ).fetchone()
-            if have is None:
-                _apply_schema(conn)
-            elif have["version"] > SCHEMA_VERSION:
-                raise RuntimeError(
-                    "Database schema version %s is newer than this application supports (%s)."
-                    % (have["version"], SCHEMA_VERSION)
-                )
+        if row is None or have is None:
+            _apply_schema(conn)
+        elif have["version"] > SCHEMA_VERSION:
+            raise RuntimeError(
+                "Database schema version %s is newer than this application supports (%s)."
+                % (have["version"], SCHEMA_VERSION)
+            )
+        elif have["version"] < SCHEMA_VERSION:
+            _apply_migrations(conn, have["version"])
     finally:
         conn.close()
 
@@ -88,6 +113,20 @@ def schema_version(db_path):
 def read_conn(db_path):
     conn = connect(db_path)
     try:
+        yield conn
+    finally:
+        conn.close()
+
+
+@contextmanager
+def read_tx(db_path):
+    """Consistent read snapshot across multiple SELECTs (WAL) without blocking writers.
+
+    Closing the connection rolls back the deferred read transaction.
+    """
+    conn = connect(db_path)
+    try:
+        conn.execute("BEGIN")
         yield conn
     finally:
         conn.close()

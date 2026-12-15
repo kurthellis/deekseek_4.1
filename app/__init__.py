@@ -1,1 +1,1 @@
-"""WAREHOUSE-001 — DeepSeek implementation (stdlib-only Python + SQLite + vanilla JS UI)."""
+"""WAREHOUSE-003 — DeepSeek Max implementation (stdlib-only Python + SQLite + vanilla JS UI)."""

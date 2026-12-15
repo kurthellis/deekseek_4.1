@@ -1,3 +1,5 @@
+> **Inherited report note (WAREHOUSE-003 rescue):** this is the original WAREHOUSE-001/DeepSeek report preserved for history. Current identity, port, launch entry, schema v2 and verification evidence are in `RESCUE_REPORT.md` and `docs/ARCHITECTURE.md`. Current app identity: `warehouse-003-deepseek-max`; port **9766**; launcher `Launch Warehouse-003 (DeepSeek Max).cmd`.
+
 # WAREHOUSE-001 — DeepSeek · Final Report
 
 - **Model designation:** DeepSeek 4.1 Flash (owner/harness designation; verified from the four-way directory/branch assignment and the model identity in the UI/API).

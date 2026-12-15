@@ -16,7 +16,7 @@ from .server import default_db_path
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Warehouse-001 fixture seeding / demo reset")
+    parser = argparse.ArgumentParser(description="Warehouse-003 fixture seeding / demo reset")
     parser.add_argument("--data-dir", default=None)
     parser.add_argument("--db", default=None)
     parser.add_argument("--reset", action="store_true", help="destructively reset to the demo fixture (backs up first)")

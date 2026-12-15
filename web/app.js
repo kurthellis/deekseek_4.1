@@ -1,4 +1,4 @@
-/* Warehouse-001 — DeepSeek · vanilla JS single-page UI (no build step, no external assets) */
+/* Warehouse-003 — DeepSeek Max · vanilla JS single-page UI (no build step, no external assets) */
 'use strict';
 
 const App = { state: { master: null, route: [], query: {}, modal: null } };
@@ -24,7 +24,7 @@ async function api(method, path, body) {
   let res;
   try { res = await fetch(path, opts); }
   catch (e) {
-    const err = new Error('Cannot reach the local Warehouse-001 server. Check that it is running, then retry — this action is safe to retry.');
+    const err = new Error('Cannot reach the local Warehouse-003 server. Check that it is running, then retry — this action is safe to retry.');
     err.code = 'NETWORK'; throw err;
   }
   let data = null;
@@ -920,7 +920,7 @@ async function init() {
     document.getElementById('conn-dot').className = 'dot ok';
     document.getElementById('conn-label').textContent = 'Server ready';
     document.getElementById('app-meta').textContent = 'SQLite · schema v' + h.schema_version + ' · port ' + h.port + ' · ' + h.model;
-    document.title = h.title || 'Warehouse-001 — DeepSeek';
+    document.title = h.title || 'Warehouse-003 — DeepSeek Max';
   } catch (err) {
     document.getElementById('conn-dot').className = 'dot bad';
     document.getElementById('conn-label').textContent = 'Server unreachable';

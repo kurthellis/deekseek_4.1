@@ -1,4 +1,4 @@
-"""One-click Windows launcher: starts the server on 127.0.0.1:9761 and opens the UI.
+"""One-click Windows launcher: starts the server on 127.0.0.1:9766 and opens the UI.
 
 Independent of Omni. Reports a port conflict clearly and never touches another process.
 """
@@ -65,7 +65,12 @@ def main(argv=None):
             "Another application was left untouched. Close that application or launch with --port <free port>.\n"
             % (host, port, detail))
         return 2
-    log_dir = os.path.join(server.DEFAULT_DATA_DIR, "logs")
+    data_dir = server.DEFAULT_DATA_DIR
+    if "--data-dir" in args:
+        data_dir = args[args.index("--data-dir") + 1]
+    elif "--db" in args:
+        data_dir = os.path.dirname(os.path.abspath(args[args.index("--db") + 1]))
+    log_dir = os.path.join(data_dir, "logs")
     os.makedirs(log_dir, exist_ok=True)
     log_file = open(os.path.join(log_dir, "server.log"), "a", encoding="utf-8", buffering=1)
     sys.stdout = _Tee(sys.__stdout__, log_file)

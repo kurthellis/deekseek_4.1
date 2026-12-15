@@ -5,7 +5,7 @@ from datetime import date, timedelta
 from . import db as dbm
 from .common import add_event, add_movement
 
-FIXTURE_VERSION = "warehouse-001-deepseek-v1"
+FIXTURE_VERSION = "warehouse-003-deepseek-max-v1"
 
 # Child tables first; audit tables are only deletable while the explicit reset flag is set.
 WIPE_ORDER = [
