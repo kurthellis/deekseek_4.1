@@ -1,0 +1,23 @@
+{
+  "schema": "omni.local-app/1",
+  "id": "warehouse-001-opus",
+  "project": "warehouse-001",
+  "title": "Warehouse-001 — Claude Opus",
+  "edition": "WAREHOUSE-001 candidate · Claude Opus",
+  "status": "candidate · independent benchmark build, unmerged",
+  "summary": "Small-warehouse inventory and order management: receive, allocate, ship, cancel, return, transfer, adjust, audit and reconcile on a local SQLite ledger.",
+  "author": "Claude Opus 5.5",
+  "kind": "candidate-application",
+  "created": "2026-12-14",
+  "report": "REPORT.md",
+  "runtime": { "tool": "python", "version": ">=3.11" },
+  "run": ["python", "-m", "warehouse", "--no-browser", "--port", "{port}"],
+  "ready": {
+    "ports": [9764, 9764],
+    "identity_path": "/api/identity",
+    "expect": { "app": "warehouse-001-opus", "root": "{checkout_posix}" },
+    "names_folder": true,
+    "open": "/"
+  },
+  "publication": { "ref": "experiment/warehouse-001-opus" }
+}

@@ -254,6 +254,7 @@ class Warehouse:
                 summary = str(result.pop("_summary", ""))[:300]
                 ref_type, ref_id = result.pop("_ref_type", None), result.pop("_ref_id", None)
                 result["op_id"] = op_id
+                result["summary"] = summary
                 conn.execute("UPDATE op SET result=?, summary=?, ref_type=?, ref_id=? WHERE id=?",
                              (json.dumps(result, default=str), summary, ref_type, ref_id, op_id))
                 conn.execute("COMMIT")

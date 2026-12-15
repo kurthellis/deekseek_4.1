@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Warehouse-001 — Claude Opus</title>
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">Warehouse-001 <span class="muted">Opus</span></div>
+  <span id="ws" class="badge"></span>
+  <nav id="nav">
+    <a href="#/" data-k="d">Dashboard</a>
+    <a href="#/sales" data-k="s">Sales orders</a>
+    <a href="#/purchases" data-k="p">Receiving</a>
+    <a href="#/products" data-k="i">Inventory</a>
+    <a href="#/locations" data-k="l">Bins</a>
+    <a href="#/movements" data-k="m">Audit</a>
+    <a href="#/reconcile" data-k="r">Reconcile</a>
+    <a href="#/setup" data-k="u">Setup</a>
+  </nav>
+  <span class="hint" title="Keyboard: g then d/s/p/i/l/m/r/u to navigate, / to search, Esc to close">⌨ g+key · /</span>
+</header>
+<main id="main"><p class="muted">Loading…</p></main>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="/app.js"></script>
+</body>
+</html>
