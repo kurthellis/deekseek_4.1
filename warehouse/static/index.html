@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Warehouse-001 — GPT Sol</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" type="module"></script>
+</head>
+<body>
+  <a class="skip" href="#content">Skip to content</a>
+  <div class="shell">
+    <aside class="rail">
+      <a class="brand" href="#dashboard"><span class="mark" aria-hidden="true">W</span><span>Warehouse<span class="edition">001 / GPT Sol</span></span></a>
+      <nav aria-label="Warehouse">
+        <a data-nav="dashboard" href="#dashboard"><span aria-hidden="true">▦</span>Overview</a>
+        <a data-nav="orders" href="#orders"><span aria-hidden="true">▤</span>Orders</a>
+        <a data-nav="inventory" href="#inventory"><span aria-hidden="true">▥</span>Inventory</a>
+        <a data-nav="ledger" href="#ledger"><span aria-hidden="true">≡</span>Movement ledger</a>
+        <a data-nav="reconcile" href="#reconcile"><span aria-hidden="true">◎</span>Reconciliation</a>
+        <a data-nav="catalog" href="#catalog"><span aria-hidden="true">⊞</span>Master data</a>
+      </nav>
+      <div class="rail-footer"><span class="signal"></span><span id="mode">Connecting</span></div>
+    </aside>
+    <div class="workspace">
+      <div id="pending" class="pending" hidden></div>
+      <div id="notice" class="notice" role="status" hidden></div>
+      <main id="content" tabindex="-1" aria-busy="true"><p>Loading warehouse…</p></main>
+    </div>
+  </div>
+  <dialog id="editor" aria-labelledby="dialog-title">
+    <div id="dialog-body"></div>
+  </dialog>
+</body>
+</html>

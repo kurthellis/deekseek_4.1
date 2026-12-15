@@ -1,0 +1,23 @@
+{
+  "schema": "omni.local-app/1",
+  "id": "warehouse-001-sol",
+  "project": "warehouse-001",
+  "title": "Warehouse-001 — GPT Sol",
+  "edition": "WAREHOUSE-001 candidate",
+  "summary": "Local warehouse inventory, purchase receiving, sales fulfillment, and reconciliation.",
+  "author": "GPT Sol",
+  "kind": "candidate-application",
+  "created": "2026-12-14",
+  "report": "REPORT.md",
+  "runtime": {"tool": "python", "version": ">=3.11"},
+  "run": ["python", "-m", "warehouse"],
+  "publication": {"ref": "experiment/warehouse-001-sol"},
+  "ready": {
+    "ports": [9762],
+    "identity_path": "/api/identity",
+    "expect": {"app": "warehouse-001-sol", "root": "{checkout_posix}", "mode": "working"},
+    "names_folder": true,
+    "open": "/",
+    "timeout_s": 30
+  }
+}
