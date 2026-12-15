@@ -62,6 +62,7 @@ function toast(message, bad) {
   node.textContent = message;
   if (bad) node.className = "bad";
   $("#toast").append(node);
+  $$("#toast div").slice(0, -3).forEach(old => old.remove());
   setTimeout(() => node.remove(), bad ? 12000 : 4000);
 }
 
